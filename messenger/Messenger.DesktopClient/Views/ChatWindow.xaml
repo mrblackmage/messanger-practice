@@ -1,0 +1,94 @@
+﻿<Window x:Class="Messenger.DesktopClient.Views.ChatWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Messenger" Height="600" Width="800" WindowStartupLocation="CenterScreen">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="250"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- Список контактов -->
+        <Border Grid.Column="0" Background="#F5F5F5" BorderBrush="#E0E0E0" BorderThickness="0,0,1,0">
+            <DockPanel>
+                <TextBlock Text="Контакты" FontWeight="Bold" FontSize="16" Padding="15" DockPanel.Dock="Top"/>
+                <ListBox ItemsSource="{Binding Users}" SelectedItem="{Binding SelectedUser}" BorderThickness="0">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="5">
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                                <TextBlock Text="{Binding Email}" FontSize="11" Foreground="Gray"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+        </Border>
+
+        <!-- Область чата -->
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Шапка -->
+            <Border Grid.Row="0" Background="#0078D4" Padding="15">
+                <DockPanel>
+                    <TextBlock Text="{Binding UserName, StringFormat='👤 {0}'}" 
+                               Foreground="White" FontWeight="Bold" 
+                               VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding ConnectionStatus}" 
+                               Foreground="#B0E0FF" 
+                               HorizontalAlignment="Right" 
+                               VerticalAlignment="Center"/>
+                </DockPanel>
+            </Border>
+
+            <!-- Сообщения -->
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="15" x:Name="MessagesScroll">
+                <ItemsControl ItemsSource="{Binding Messages}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Margin="0,5" Padding="10" CornerRadius="8"
+                                    HorizontalAlignment="Left"
+                                    MaxWidth="400" Background="#E3F2FD">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding SenderName}" 
+                                               FontWeight="SemiBold" FontSize="11" 
+                                               Foreground="#1976D2"/>
+                                    <TextBlock Text="{Binding Content}" 
+                                               TextWrapping="Wrap" 
+                                               Foreground="Black"/>
+                                    <TextBlock Text="{Binding Timestamp, StringFormat='{}{0:HH:mm}'}" 
+                                               FontSize="10" 
+                                               HorizontalAlignment="Right" 
+                                               Foreground="Gray"/>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <!-- Поле ввода -->
+            <Border Grid.Row="2" Padding="10" BorderBrush="#E0E0E0" BorderThickness="0,1,0,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBox Grid.Column="0" 
+                             Text="{Binding NewMessage, UpdateSourceTrigger=PropertyChanged}" 
+                             Padding="10" VerticalContentAlignment="Center"/>
+                    <Button Grid.Column="1" 
+                            Content="Отправить" 
+                            Command="{Binding SendMessageCommand}" 
+                            Background="#0078D4" Foreground="White" 
+                            Padding="15,10" Margin="10,0,0,0"/>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

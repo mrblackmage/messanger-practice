@@ -1,0 +1,13 @@
+﻿<Application x:Class="Messenger.DesktopClient.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:helpers="clr-namespace:Messenger.DesktopClient.Helpers">
+	<Application.Resources>
+		<helpers:BoolToVisibilityConverter x:Key="BoolToVis"/>
+		<helpers:ButtonTextConverter x:Key="ButtonTextConv"/>
+		<helpers:ToggleTextConverter x:Key="ToggleTextConv"/>
+		<helpers:AlignmentConverter x:Key="AlignConv"/>
+		<helpers:BackgroundConverter x:Key="BgConv"/>
+		<helpers:ForegroundConverter x:Key="FgConv"/>
+	</Application.Resources>
+</Application>
