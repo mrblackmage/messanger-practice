@@ -13,15 +13,32 @@ public class ChatService : IDisposable
     public event Action<UserDto>? UserConnected;
     public event Action<string>? UserDisconnected;
 
+    //public async Task ConnectAsync(string token)
+    //{
+    //    //Console.WriteLine($"[ChatService] Starting connection to http://localhost:5021/chatHub");
+    //    Console.WriteLine($"[ChatService] Starting connection to {hubUrl}");
+    //    Console.WriteLine($"[ChatService] Token: {token?.Substring(0, 20)}...");
+
+    //    _connection = new HubConnectionBuilder()
+    //        .WithUrl("https://78fxtfhk-7046.jpe1.devtunnels.ms", options =>
+    //        {
+    //            options.AccessTokenProvider = () => Task.FromResult<string?>(token);
+    //            options.Headers.Add("X-Tunnel-Skip-AntiPhishing-Page", "true");
+    //        })
+    //        .WithAutomaticReconnect()
+    //        .Build();
+
     public async Task ConnectAsync(string token)
     {
-        Console.WriteLine($"[ChatService] Starting connection to http://localhost:5021/chatHub");
-        Console.WriteLine($"[ChatService] Token: {token?.Substring(0, 20)}...");
+        var hubUrl = $"{ApiService.BaseUrl}/chatHub";
+        Console.WriteLine($"[ChatService] Starting connection to {hubUrl}");
+        //Console.WriteLine($"[ChatService] Token: {token?.Substring(0, 20)}...");
 
         _connection = new HubConnectionBuilder()
-            .WithUrl("http://localhost:5021/chatHub", options =>
+            .WithUrl(hubUrl, options =>
             {
                 options.AccessTokenProvider = () => Task.FromResult<string?>(token);
+                options.Headers.Add("X-Tunnel-Skip-AntiPhishing-Page", "true");
             })
             .WithAutomaticReconnect()
             .Build();

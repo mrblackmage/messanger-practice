@@ -16,13 +16,16 @@ public partial class App : Application
 
         var services = new ServiceCollection();
 
-        services.AddSingleton(new HttpClient
+        var httpClient = new HttpClient
         {
-            BaseAddress = new Uri("http://localhost:5021")
-        });
+            BaseAddress = new Uri("https://78fxtfhk-7046.jpe1.devtunnels.ms")
+        };
+
+        httpClient.DefaultRequestHeaders.Add("X-Tunnel-Skip-AntiPhishing-Page", "true");
+        services.AddSingleton(httpClient);
 
         services.AddSingleton<ApiService>();
-        services.AddTransient<ChatService>();   // ✅ БЫЛО AddSingleton, СТАЛО AddTransient
+        services.AddTransient<ChatService>(); 
 
         Services = services.BuildServiceProvider();
 
