@@ -10,7 +10,7 @@ Multi-user messenger built with ASP.NET Core, PostgreSQL, Identity, JWT and Sign
 - **Messenger.ConsoleClient** — command-line Apache log viewer and filter.
 - **Messenger.Core** — domain models and service contracts.
 - **Messenger.Infrastructure** — Entity Framework Core, PostgreSQL and application services.
-- **Messenger.Tests** — unit and integration tests.
+- **Messenger.Tests** — parser unit tests and Selenium browser smoke tests with Allure and Coverlet.
 
 ## Requirements
 
@@ -38,9 +38,8 @@ dotnet user-secrets set "Authentication:Google:ClientSecret" "YOUR_GOOGLE_CLIENT
 dotnet user-secrets set "InitialAdmin:Password" "YOUR_STRONG_ADMIN_PASSWORD"
 ```
 
-Google OAuth redirect URI must point to the API callback, by default:
-`https://localhost:7046/Account/ExternalLoginCallback`.
-The browser client runs at `https://localhost:7212`. The API returns a short-lived, single-use code to the browser; the JWT is exchanged through `POST /api/auth/external/exchange` and is not included in the redirect URL.
+Google OAuth redirect URI: `https://localhost:7046/Account/ExternalLoginCallback`.
+Browser client: `https://localhost:7212`. OAuth uses a short-lived, single-use code; the JWT is exchanged at `POST /api/auth/external/exchange` and is not included in the redirect URL.
 
 ## Run locally
 
@@ -50,25 +49,30 @@ Start PostgreSQL, then apply migrations:
 dotnet ef database update --project .\Messenger.Infrastructure --startup-project .\Messenger.Api
 ```
 
-Run the API and browser client in separate terminals:
+Run API and web client in separate terminals:
 
 ```powershell
 dotnet run --project .\Messenger.Api
 dotnet run --project .\Messenger.Web
 ```
 
-Default local addresses: API `https://localhost:7046`, Web `https://localhost:7212`. If ports change, update `Messenger.Web/appsettings.json`, `Messenger.Api/appsettings.json`, CORS origins and Google redirect URI.
+Default local addresses: API `https://localhost:7046`, Web `https://localhost:7212`. If ports change, update API CORS origins, Web `Api:BaseUrl`, and the Google redirect URI.
 
-## Features
+## Console log filtering
 
-- Email/password registration and login with JWT.
-- Google OAuth with one-time code exchange.
-- Role-based authorization; log parsing and Hangfire dashboard are Admin-only.
-- Direct messages persisted in PostgreSQL and delivered live using SignalR.
-- User-owned file upload, preview, download and delete (10 MB default limit).
-- Apache Combined Log Format parsing, date/IP filtering, grouping and scheduled Hangfire parsing.
-- Browser-managed list of URLs.
-- Console log filtering.
+```powershell
+dotnet run --project .\Messenger.ConsoleClient -- .\test-logs\access.log --ip 192.168.1 --from 2026-01-01 --group ip
+```
+
+Supported options: `--from`, `--to`, `--ip`, `--group ip|date`.
+
+## Tests, Allure and coverage
+
+```powershell
+dotnet test .\Messenger.Tests\Messenger.Tests.csproj --settings .\Messenger.Tests\allure.runsettings --collect:"XPlat Code Coverage"
+```
+
+The test project includes Apache log parser unit tests and a Selenium Chrome smoke test. Selenium requires Chrome/Chromium. CI builds the solution, runs Selenium, and uploads Allure and Cobertura/HTML coverage artifacts.
 
 ## Security
 

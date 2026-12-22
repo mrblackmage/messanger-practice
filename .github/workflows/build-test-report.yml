@@ -1,0 +1,59 @@
+name: build-test-report
+on:
+  push:
+    branches: [ master, complete-all-criteria ]
+  pull_request:
+    branches: [ master ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+      - uses: browser-actions/setup-chrome@v1
+      - name: Restore
+        run: dotnet restore messenger/Messenger.slnx
+      - name: Build
+        run: dotnet build messenger/Messenger.slnx --no-restore --configuration Release
+      - name: Start web client
+        run: |
+          dotnet run --project messenger/Messenger.Web/Messenger.Web.csproj --no-build --configuration Release --urls http://localhost:5148 > web.log 2>&1 &
+          echo $! > web.pid
+          for i in {1..30}; do
+            if curl --silent --fail http://localhost:5148/ > /dev/null; then exit 0; fi
+            sleep 2
+          done
+          cat web.log
+          exit 1
+      - name: Run tests with coverage and Allure
+        env:
+          MESSENGER_WEB_URL: http://localhost:5148
+        run: dotnet test messenger/Messenger.Tests/Messenger.Tests.csproj --no-build --configuration Release --settings messenger/Messenger.Tests/allure.runsettings --collect:"XPlat Code Coverage" --results-directory TestResults
+      - name: Install report tools
+        if: always()
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y default-jre
+          npm install --global allure-commandline
+          dotnet tool install --global dotnet-reportgenerator-globaltool
+      - name: Generate reports
+        if: always()
+        run: |
+          mkdir -p allure-results
+          find . -type d -name allure-results -not -path './allure-results' -exec cp -r {}/. ./allure-results/ \; || true
+          if [ -d allure-results ] && [ "$(find allure-results -type f | wc -l)" -gt 0 ]; then allure generate allure-results --clean -o allure-report; fi
+          reportgenerator -reports:"TestResults/**/coverage.cobertura.xml" -targetdir:"coverage-report" -reporttypes:Html || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-reports
+          path: |
+            allure-report
+            allure-results
+            coverage-report
+            TestResults
+            web.log

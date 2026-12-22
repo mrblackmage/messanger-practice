@@ -1,5 +1,5 @@
-﻿using System.Globalization;
-using System.Text.RegularExpressions;
+using System.Security.Cryptography;
+using System.Text;
 using Messenger.Core.Models;
 using Messenger.Core.Services;
 using Messenger.Infrastructure.Data;
@@ -12,10 +12,6 @@ public class LogParserService : ILogParserService
     private readonly MessengerDbContext _dbContext;
     private readonly LogParserSettings _settings;
 
-    private static readonly Regex LogRegex = new(
-        @"^(\S+) (\S+) (\S+) \[([^\]]+)\] ""([^""]*)"" (\d{3}) (\S+) ""([^""]*)"" ""([^""]*)""$",
-        RegexOptions.Compiled);
-
     public LogParserService(MessengerDbContext dbContext, LogParserSettings settings)
     {
         _dbContext = dbContext;
@@ -25,26 +21,14 @@ public class LogParserService : ILogParserService
     public async Task<int> ParseAllLogsAsync()
     {
         if (!Directory.Exists(_settings.LogsDirectory))
-        {
-            throw new DirectoryNotFoundException(
-                $"Папка с логами не найдена: {_settings.LogsDirectory}");
-        }
+            throw new DirectoryNotFoundException($"Папка с логами не найдена: {_settings.LogsDirectory}");
 
-        var files = Directory.GetFiles(
-            _settings.LogsDirectory,
-            _settings.FileMask,
-            SearchOption.TopDirectoryOnly);
-
-        Console.WriteLine($"[LogParser] Найдено файлов: {files.Length}");
-
-        int totalParsed = 0;
+        var files = Directory.GetFiles(_settings.LogsDirectory, _settings.FileMask, SearchOption.TopDirectoryOnly);
+        var total = 0;
         foreach (var file in files)
-        {
-            totalParsed += await ParseFileAsync(file);
-        }
+            total += await ParseFileAsync(file);
 
-        Console.WriteLine($"[LogParser] Всего обработано строк: {totalParsed}");
-        return totalParsed;
+        return total;
     }
 
     public async Task<int> ParseFileAsync(string filePath)
@@ -52,116 +36,57 @@ public class LogParserService : ILogParserService
         if (!File.Exists(filePath))
             throw new FileNotFoundException($"Файл не найден: {filePath}");
 
-        Console.WriteLine($"[LogParser] Парсинг файла: {filePath}");
-
         var lines = await File.ReadAllLinesAsync(filePath);
-        int parsed = 0;
-        int errors = 0;
+        var candidates = new List<LogEntry>();
 
-        foreach (var line in lines)
+        for (var index = 0; index < lines.Length; index++)
         {
-            if (string.IsNullOrWhiteSpace(line))
+            if (!ApacheLogParser.TryParse(lines[index], out var entry) || entry == null)
                 continue;
 
-            try
-            {
-                var entry = ParseLine(line);
-                if (entry != null)
-                {
-                    _dbContext.LogEntries.Add(entry);
-                    parsed++;
-                }
-            }
-            catch (Exception ex)
-            {
-                errors++;
-                Console.WriteLine($"[LogParser] Ошибка парсинга строки: {ex.Message}");
-            }
+            entry.Id = CreateStableId(filePath, index, lines[index]);
+            candidates.Add(entry);
         }
 
+        if (candidates.Count == 0) return 0;
+
+        var candidateIds = candidates.Select(e => e.Id).ToArray();
+        var existingIds = await _dbContext.LogEntries.AsNoTracking()
+            .Where(e => candidateIds.Contains(e.Id))
+            .Select(e => e.Id)
+            .ToHashSetAsync();
+
+        var newEntries = candidates.Where(e => !existingIds.Contains(e.Id)).ToList();
+        if (newEntries.Count == 0) return 0;
+
+        _dbContext.LogEntries.AddRange(newEntries);
         await _dbContext.SaveChangesAsync();
-
-        Console.WriteLine($"[LogParser] Файл {Path.GetFileName(filePath)}: " +
-                          $"успешно={parsed}, ошибок={errors}");
-
-        return parsed;
+        return newEntries.Count;
     }
 
-    private LogEntry? ParseLine(string line)
+    private static Guid CreateStableId(string filePath, int lineNumber, string line)
     {
-        var match = LogRegex.Match(line);
-        if (!match.Success)
-            return null;
-
-        var dateStr = match.Groups[4].Value;
-        if (!DateTimeOffset.TryParseExact(
-                dateStr,
-                "dd/MMM/yyyy:HH:mm:ss zzz",
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.None,
-                out var timestamp))
-        {
-            Console.WriteLine($"[LogParser] Не удалось распарсить дату: {dateStr}");
-            return null;
-        }
-
-        var requestParts = match.Groups[5].Value.Split(' ', 3);
-        var method = requestParts.Length >= 1 ? requestParts[0] : "";
-        var url = requestParts.Length >= 2 ? requestParts[1] : "";
-
-        var sizeStr = match.Groups[7].Value;
-        long size = long.TryParse(sizeStr, out var s) ? s : 0;
-
-        return new LogEntry
-        {
-            Id = Guid.NewGuid(),
-            IpAddress = match.Groups[1].Value,
-            Timestamp = timestamp.UtcDateTime,
-            Method = method,
-            Url = url,
-            StatusCode = int.Parse(match.Groups[6].Value),
-            Size = size,
-            Referer = match.Groups[8].Value,
-            UserAgent = match.Groups[9].Value
-        };
+        var identity = Path.GetFullPath(filePath).ToUpperInvariant() + "\n" +
+                       lineNumber.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n" + line;
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(identity));
+        return new Guid(hash.AsSpan(0, 16));
     }
 
-    public async Task<List<LogEntry>> GetLogsAsync(
-        DateTime? from = null,
-        DateTime? to = null,
-        string? ipAddress = null)
+    public async Task<List<LogEntry>> GetLogsAsync(DateTime? from = null, DateTime? to = null, string? ipAddress = null)
     {
-        var query = _dbContext.LogEntries.AsQueryable();
-
-        if (from.HasValue)
-            query = query.Where(e => e.Timestamp >= from.Value);
-
-        if (to.HasValue)
-            query = query.Where(e => e.Timestamp <= to.Value);
-
-        if (!string.IsNullOrEmpty(ipAddress))
-            query = query.Where(e => e.IpAddress.Contains(ipAddress));
-
-        return await query
-            .OrderByDescending(e => e.Timestamp)
-            .Take(1000)
-            .ToListAsync();
+        var query = _dbContext.LogEntries.AsNoTracking().AsQueryable();
+        if (from.HasValue) query = query.Where(e => e.Timestamp >= from.Value);
+        if (to.HasValue) query = query.Where(e => e.Timestamp <= to.Value);
+        if (!string.IsNullOrWhiteSpace(ipAddress)) query = query.Where(e => e.IpAddress.Contains(ipAddress));
+        return await query.OrderByDescending(e => e.Timestamp).Take(1000).ToListAsync();
     }
 
-    public async Task<List<LogGroupByIpDto>> GroupByIpAsync(
-        DateTime? from = null,
-        DateTime? to = null)
+    public async Task<List<LogGroupByIpDto>> GroupByIpAsync(DateTime? from = null, DateTime? to = null)
     {
-        var query = _dbContext.LogEntries.AsQueryable();
-
-        if (from.HasValue)
-            query = query.Where(e => e.Timestamp >= from.Value);
-
-        if (to.HasValue)
-            query = query.Where(e => e.Timestamp <= to.Value);
-
-        return await query
-            .GroupBy(e => e.IpAddress)
+        var query = _dbContext.LogEntries.AsNoTracking().AsQueryable();
+        if (from.HasValue) query = query.Where(e => e.Timestamp >= from.Value);
+        if (to.HasValue) query = query.Where(e => e.Timestamp <= to.Value);
+        return await query.GroupBy(e => e.IpAddress)
             .Select(g => new LogGroupByIpDto
             {
                 IpAddress = g.Key,
@@ -173,20 +98,12 @@ public class LogParserService : ILogParserService
             .ToListAsync();
     }
 
-    public async Task<List<LogGroupByDateDto>> GroupByDateAsync(
-        DateTime? from = null,
-        DateTime? to = null)
+    public async Task<List<LogGroupByDateDto>> GroupByDateAsync(DateTime? from = null, DateTime? to = null)
     {
-        var query = _dbContext.LogEntries.AsQueryable();
-
-        if (from.HasValue)
-            query = query.Where(e => e.Timestamp >= from.Value);
-
-        if (to.HasValue)
-            query = query.Where(e => e.Timestamp <= to.Value);
-
-        return await query
-            .GroupBy(e => e.Timestamp.Date)
+        var query = _dbContext.LogEntries.AsNoTracking().AsQueryable();
+        if (from.HasValue) query = query.Where(e => e.Timestamp >= from.Value);
+        if (to.HasValue) query = query.Where(e => e.Timestamp <= to.Value);
+        return await query.GroupBy(e => e.Timestamp.Date)
             .Select(g => new LogGroupByDateDto
             {
                 Date = g.Key,
