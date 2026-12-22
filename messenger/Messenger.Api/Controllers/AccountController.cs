@@ -55,8 +55,6 @@ public class AccountController : Controller
         {
             var email = info.Principal.FindFirst(System.Security.Claims.ClaimTypes.Email)?.Value;
             var verified = info.Principal.FindFirst("email_verified")?.Value;
-            var displayName = info.Principal.Identity?.Name ?? email ?? "Google User";
-
             if (string.IsNullOrWhiteSpace(email) || !string.Equals(verified, "true", StringComparison.OrdinalIgnoreCase))
                 return RedirectToWeb(error: "google_email_not_verified");
 
@@ -69,8 +67,12 @@ public class AccountController : Controller
             }
 
             var linked = await _userManager.AddLoginAsync(identityUser, info);
-            if (!linked.Succeeded && linked.Errors.All(e => e.Code != "LoginAlreadyAssociated"))
-                return RedirectToWeb(error: "google_account_link_failed");
+            if (!linked.Succeeded)
+            {
+                var linkedOwner = await _userManager.FindByLoginAsync(info.LoginProvider, info.ProviderKey);
+                if (linkedOwner == null || linkedOwner.Id != identityUser.Id)
+                    return RedirectToWeb(error: "google_account_link_failed");
+            }
         }
 
         if (string.IsNullOrWhiteSpace(identityUser.Email))
