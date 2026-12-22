@@ -1,4 +1,3 @@
-
 using System.Globalization;
 using System.Text.RegularExpressions;
 
@@ -23,8 +22,6 @@ public static class ApacheLogParser
             return false;
 
         var dateValue = match.Groups[4].Value;
-
-        // Convert +0300 to +03:00 for .NET parsing.
         var offsetStart = dateValue.Length - 5;
 
         if (offsetStart >= 0 &&
@@ -40,9 +37,7 @@ public static class ApacheLogParser
                 CultureInfo.InvariantCulture,
                 DateTimeStyles.None,
                 out var timestamp))
-        {
             return false;
-        }
 
         var request = match.Groups[5].Value.Split(
             ' ',
@@ -51,13 +46,9 @@ public static class ApacheLogParser
 
         if (request.Length < 2 ||
             !int.TryParse(match.Groups[6].Value, out var statusCode))
-        {
             return false;
-        }
 
-        var size = long.TryParse(
-            match.Groups[7].Value,
-            out var parsedSize)
+        var size = long.TryParse(match.Groups[7].Value, out var parsedSize)
             ? parsedSize
             : 0;
 
@@ -70,12 +61,8 @@ public static class ApacheLogParser
             Url = request[1],
             StatusCode = statusCode,
             Size = size,
-            Referer = match.Groups[8].Value == "-"
-                ? null
-                : match.Groups[8].Value,
-            UserAgent = match.Groups[9].Value == "-"
-                ? null
-                : match.Groups[9].Value
+            Referer = match.Groups[8].Value == "-" ? null : match.Groups[8].Value,
+            UserAgent = match.Groups[9].Value == "-" ? null : match.Groups[9].Value
         };
 
         return true;

@@ -39,8 +39,10 @@ public class LogParserController : ControllerBase
         [FromQuery] DateTime? to = null,
         [FromQuery] string? ip = null)
     {
-        if (!ValidRange(from, to)) return BadRequest(new { message = "Параметр from должен быть не позже to." });
-        return Ok(await _parserService.GetLogsAsync(from, to, ip));
+        if (!ValidRange(from, to))
+            return BadRequest(new { message = "Параметр from должен быть не позже to." });
+
+        return Ok(await _parserService.GetLogsAsync(AsUtc(from), AsUtc(to), ip));
     }
 
     [HttpGet("group-by-ip")]
@@ -48,8 +50,10 @@ public class LogParserController : ControllerBase
         [FromQuery] DateTime? from = null,
         [FromQuery] DateTime? to = null)
     {
-        if (!ValidRange(from, to)) return BadRequest(new { message = "Параметр from должен быть не позже to." });
-        return Ok(await _parserService.GroupByIpAsync(from, to));
+        if (!ValidRange(from, to))
+            return BadRequest(new { message = "Параметр from должен быть не позже to." });
+
+        return Ok(await _parserService.GroupByIpAsync(AsUtc(from), AsUtc(to)));
     }
 
     [HttpGet("group-by-date")]
@@ -57,9 +61,16 @@ public class LogParserController : ControllerBase
         [FromQuery] DateTime? from = null,
         [FromQuery] DateTime? to = null)
     {
-        if (!ValidRange(from, to)) return BadRequest(new { message = "Параметр from должен быть не позже to." });
-        return Ok(await _parserService.GroupByDateAsync(from, to));
+        if (!ValidRange(from, to))
+            return BadRequest(new { message = "Параметр from должен быть не позже to." });
+
+        return Ok(await _parserService.GroupByDateAsync(AsUtc(from), AsUtc(to)));
     }
+
+    private static DateTime? AsUtc(DateTime? value) =>
+        value.HasValue
+            ? DateTime.SpecifyKind(value.Value, DateTimeKind.Utc)
+            : null;
 
     private static bool ValidRange(DateTime? from, DateTime? to) =>
         !from.HasValue || !to.HasValue || from.Value <= to.Value;
