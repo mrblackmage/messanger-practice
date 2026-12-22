@@ -11,6 +11,7 @@ public class AuthController : ControllerBase
 {
     private readonly IJwtService _jwtService;
     private readonly IMemoryCache _cache;
+    private static readonly object ExternalCodeLock = new();
 
     public AuthController(IJwtService jwtService, IMemoryCache cache)
     {
@@ -45,10 +46,13 @@ public class AuthController : ControllerBase
             return BadRequest(new { message = "Код авторизации отсутствует." });
 
         var key = "external-login:" + dto.Code;
-        if (!_cache.TryGetValue<string>(key, out var identityUserId) || string.IsNullOrWhiteSpace(identityUserId))
-            return Unauthorized(new { message = "Код авторизации истёк или уже использован." });
-
-        _cache.Remove(key);
+        string? identityUserId;
+        lock (ExternalCodeLock)
+        {
+            if (!_cache.TryGetValue<string>(key, out identityUserId) || string.IsNullOrWhiteSpace(identityUserId))
+                return Unauthorized(new { message = "Код авторизации истёк или уже использован." });
+            _cache.Remove(key);
+        }
         var token = await _jwtService.GenerateTokenForExternalUserAsync(identityUserId);
         return token == null ? Unauthorized(new { message = "Не удалось создать токен." }) : Ok(token);
     }

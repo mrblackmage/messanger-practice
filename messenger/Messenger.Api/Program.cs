@@ -102,6 +102,8 @@ builder.Services.AddMemoryCache();
 
 var parserSettings = new LogParserSettings();
 builder.Configuration.GetSection("LogParser").Bind(parserSettings);
+if (!Path.IsPathRooted(parserSettings.LogsDirectory))
+    parserSettings.LogsDirectory = Path.GetFullPath(parserSettings.LogsDirectory, builder.Environment.ContentRootPath);
 builder.Services.AddSingleton(parserSettings);
 builder.Services.AddScoped<ILogParserService, LogParserService>();
 builder.Services.AddScoped<IUserSyncService, UserSyncService>();

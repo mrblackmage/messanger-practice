@@ -54,8 +54,8 @@ public sealed class FilesController : ControllerBase
     }
 
     [HttpPost("upload")]
-    [RequestSizeLimit(DefaultMaxFileSize)]
-    [RequestFormLimits(MultipartBodyLengthLimit = DefaultMaxFileSize)]
+    [RequestSizeLimit(DefaultMaxFileSize + 65536)]
+    [RequestFormLimits(MultipartBodyLengthLimit = DefaultMaxFileSize + 65536)]
     public async Task<IActionResult> Upload(
         IFormFile? file,
         CancellationToken cancellationToken)
