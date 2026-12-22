@@ -1,6 +1,9 @@
-﻿using Microsoft.AspNetCore.Authentication;
+using System.Security.Cryptography;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Caching.Memory;
 using Messenger.Core.Services;
 
 namespace Messenger.Api.Controllers;
@@ -10,143 +13,96 @@ public class AccountController : Controller
     private readonly SignInManager<IdentityUser> _signInManager;
     private readonly UserManager<IdentityUser> _userManager;
     private readonly IUserSyncService _userSyncService;
+    private readonly IMemoryCache _cache;
+    private readonly IConfiguration _configuration;
 
-    public AccountController(
-        SignInManager<IdentityUser> signInManager,
-        UserManager<IdentityUser> userManager,
-        IUserSyncService userSyncService)
+    public AccountController(SignInManager<IdentityUser> signInManager, UserManager<IdentityUser> userManager,
+        IUserSyncService userSyncService, IMemoryCache cache, IConfiguration configuration)
     {
         _signInManager = signInManager;
         _userManager = userManager;
         _userSyncService = userSyncService;
+        _cache = cache;
+        _configuration = configuration;
     }
 
     [HttpGet]
-    public IActionResult Login()
-    {
-        return View();
-    }
+    public IActionResult Login() => View();
 
+    [HttpGet]
     [HttpPost]
-    public IActionResult ExternalLogin(
-        string provider = "Google",
-        string? returnUrl = null)
+    public IActionResult ExternalLogin(string provider = "Google")
     {
-        var redirectUrl = Url.Action(
-            nameof(ExternalLoginCallback),
-            "Account",
-            new { returnUrl });
+        if (!string.Equals(provider, "Google", StringComparison.Ordinal))
+            return BadRequest("Неподдерживаемый провайдер авторизации.");
 
-        var properties = _signInManager.ConfigureExternalAuthenticationProperties(
-            provider,
-            redirectUrl!);
-
+        var callback = Url.Action(nameof(ExternalLoginCallback), "Account");
+        var properties = _signInManager.ConfigureExternalAuthenticationProperties(provider, callback!);
         return Challenge(properties, provider);
     }
 
     [HttpGet]
-    public async Task<IActionResult> ExternalLoginCallback(
-        string? returnUrl = null,
-        string? remoteError = null)
+    public async Task<IActionResult> ExternalLoginCallback(string? remoteError = null)
     {
-        if (remoteError != null)
-        {
-            return RedirectToAction(nameof(Login));
-        }
+        if (!string.IsNullOrWhiteSpace(remoteError))
+            return RedirectToWeb(error: "google_login_failed");
 
         var info = await _signInManager.GetExternalLoginInfoAsync();
+        if (info == null) return RedirectToWeb(error: "external_login_info_missing");
 
-        if (info == null)
-        {
-            return RedirectToAction(nameof(Login));
-        }
-
-        // Ищем Identity-пользователя по привязанному Google-аккаунту.
-        var identityUser = await _userManager.FindByLoginAsync(
-            info.LoginProvider,
-            info.ProviderKey);
-
+        var identityUser = await _userManager.FindByLoginAsync(info.LoginProvider, info.ProviderKey);
         if (identityUser == null)
         {
-            var email = info.Principal.FindFirst(
-                System.Security.Claims.ClaimTypes.Email)?.Value;
+            var email = info.Principal.FindFirst(System.Security.Claims.ClaimTypes.Email)?.Value;
+            var verified = info.Principal.FindFirst("email_verified")?.Value;
+            var displayName = info.Principal.Identity?.Name ?? email ?? "Google User";
 
-            var emailVerified = info.Principal.FindFirst("email_verified")?.Value;
+            if (string.IsNullOrWhiteSpace(email) || !string.Equals(verified, "true", StringComparison.OrdinalIgnoreCase))
+                return RedirectToWeb(error: "google_email_not_verified");
 
-            var name = info.Principal.Identity?.Name ?? email ?? "Google User";
-
-            if (string.IsNullOrWhiteSpace(email) ||
-                !string.Equals(emailVerified, "true", StringComparison.OrdinalIgnoreCase))
-            {
-                return RedirectToAction(nameof(Login));
-            }
-
-            // Если пользователь уже зарегистрирован по email,
-            // привязываем к нему Google-аккаунт.
             identityUser = await _userManager.FindByEmailAsync(email);
-
             if (identityUser == null)
             {
-                identityUser = new IdentityUser
-                {
-                    UserName = email,
-                    Email = email,
-                    EmailConfirmed = true
-                };
-
-                var createResult = await _userManager.CreateAsync(identityUser);
-
-                if (!createResult.Succeeded)
-                {
-                    return RedirectToAction(nameof(Login));
-                }
+                identityUser = new IdentityUser { UserName = email, Email = email, EmailConfirmed = true };
+                var created = await _userManager.CreateAsync(identityUser);
+                if (!created.Succeeded) return RedirectToWeb(error: "identity_user_creation_failed");
             }
 
-            var loginResult = await _userManager.AddLoginAsync(
-                identityUser,
-                info);
-
-            if (!loginResult.Succeeded)
-            {
-                return RedirectToAction(nameof(Login));
-            }
+            var linked = await _userManager.AddLoginAsync(identityUser, info);
+            if (!linked.Succeeded && linked.Errors.All(e => e.Code != "LoginAlreadyAssociated"))
+                return RedirectToWeb(error: "google_account_link_failed");
         }
 
-        var userEmail = identityUser.Email;
+        if (string.IsNullOrWhiteSpace(identityUser.Email))
+            return RedirectToWeb(error: "google_email_missing");
 
-        if (string.IsNullOrWhiteSpace(userEmail))
-        {
-            return RedirectToAction(nameof(Login));
-        }
+        var userName = info.Principal.Identity?.Name ?? identityUser.UserName ?? identityUser.Email;
+        await _userSyncService.SyncUserAsync(identityUser.Id, identityUser.Email, userName, "Google");
+        await _signInManager.SignInAsync(identityUser, isPersistent: false);
+        await HttpContext.SignOutAsync(IdentityConstants.ExternalScheme);
 
-        var userName = info.Principal.Identity?.Name
-                       ?? identityUser.UserName
-                       ?? userEmail;
-
-        await _userSyncService.SyncUserAsync(
-            identityUser.Id,
-            userEmail,
-            userName,
-            "Google");
-
-        // Создаём обычную Identity application cookie.
-        await _signInManager.SignInAsync(
-            identityUser,
-            isPersistent: false);
-
-        await HttpContext.SignOutAsync(
-            IdentityConstants.ExternalScheme);
-
-        return !string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl)
-            ? LocalRedirect(returnUrl)
-            : RedirectToAction("Index", "Home");
+        var code = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        _cache.Set("external-login:" + code, identityUser.Id, TimeSpan.FromMinutes(1));
+        return RedirectToWeb(code: code);
     }
 
     [HttpPost]
     public async Task<IActionResult> Logout()
     {
         await _signInManager.SignOutAsync();
+        return RedirectToAction(nameof(Login));
+    }
 
-        return RedirectToAction("Index", "Home");
+    private IActionResult RedirectToWeb(string? code = null, string? error = null)
+    {
+        var target = _configuration["Web:OAuthCallbackUrl"];
+        if (string.IsNullOrWhiteSpace(target) || !Uri.TryCreate(target, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+            return StatusCode(500, "Web:OAuthCallbackUrl is not configured correctly.");
+
+        var query = new Dictionary<string, string?>();
+        if (!string.IsNullOrWhiteSpace(code)) query["oauth_code"] = code;
+        if (!string.IsNullOrWhiteSpace(error)) query["oauth_error"] = error;
+        return Redirect(QueryHelpers.AddQueryString(target, query));
     }
 }
