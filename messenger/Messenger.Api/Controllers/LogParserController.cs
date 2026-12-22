@@ -11,12 +11,8 @@ public class LogParserController : ControllerBase
 {
     private readonly ILogParserService _parserService;
 
-    public LogParserController(ILogParserService parserService)
-    {
-        _parserService = parserService;
-    }
+    public LogParserController(ILogParserService parserService) => _parserService = parserService;
 
-    /// Запустить парсинг вручную
     [HttpPost("parse")]
     public async Task<IActionResult> ParseLogs()
     {
@@ -25,40 +21,46 @@ public class LogParserController : ControllerBase
             var count = await _parserService.ParseAllLogsAsync();
             return Ok(new { message = "Парсинг завершён", entriesParsed = count });
         }
-        catch (Exception ex)
+        catch (DirectoryNotFoundException ex)
         {
-            return BadRequest(new { error = ex.Message });
+            return Problem(title: "Папка с логами не найдена", detail: ex.Message,
+                statusCode: StatusCodes.Status400BadRequest);
+        }
+        catch (IOException ex)
+        {
+            return Problem(title: "Не удалось прочитать файл логов", detail: ex.Message,
+                statusCode: StatusCodes.Status500InternalServerError);
         }
     }
 
-    /// Получить логи с фильтрацией
     [HttpGet]
     public async Task<IActionResult> GetLogs(
         [FromQuery] DateTime? from = null,
         [FromQuery] DateTime? to = null,
         [FromQuery] string? ip = null)
     {
-        var logs = await _parserService.GetLogsAsync(from, to, ip);
-        return Ok(logs);
+        if (!ValidRange(from, to)) return BadRequest(new { message = "Параметр from должен быть не позже to." });
+        return Ok(await _parserService.GetLogsAsync(from, to, ip));
     }
 
-    /// Группировка по IP
     [HttpGet("group-by-ip")]
     public async Task<IActionResult> GroupByIp(
         [FromQuery] DateTime? from = null,
         [FromQuery] DateTime? to = null)
     {
-        var result = await _parserService.GroupByIpAsync(from, to);
-        return Ok(result);
+        if (!ValidRange(from, to)) return BadRequest(new { message = "Параметр from должен быть не позже to." });
+        return Ok(await _parserService.GroupByIpAsync(from, to));
     }
 
-    /// Группировка по дате
     [HttpGet("group-by-date")]
     public async Task<IActionResult> GroupByDate(
         [FromQuery] DateTime? from = null,
         [FromQuery] DateTime? to = null)
     {
-        var result = await _parserService.GroupByDateAsync(from, to);
-        return Ok(result);
+        if (!ValidRange(from, to)) return BadRequest(new { message = "Параметр from должен быть не позже to." });
+        return Ok(await _parserService.GroupByDateAsync(from, to));
     }
+
+    private static bool ValidRange(DateTime? from, DateTime? to) =>
+        !from.HasValue || !to.HasValue || from.Value <= to.Value;
 }

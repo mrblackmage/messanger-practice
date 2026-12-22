@@ -5,10 +5,19 @@ using Xunit;
 
 namespace Messenger.Tests;
 
+public sealed class SeleniumFactAttribute : FactAttribute
+{
+    public SeleniumFactAttribute()
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MESSENGER_WEB_URL")))
+            Skip = "Set MESSENGER_WEB_URL to run the browser smoke test.";
+    }
+}
+
 [AllureFeature("Browser client")]
 public class BrowserSmokeTests
 {
-    [Fact]
+    [SeleniumFact]
     [Trait("Category", "Selenium")]
     [AllureStory("Login page renders")]
     public void WebClient_ShowsLoginForm()
@@ -20,9 +29,7 @@ public class BrowserSmokeTests
         options.AddArgument("--window-size=1440,1000");
 
         using var driver = new ChromeDriver(options);
-        var url = Environment.GetEnvironmentVariable("MESSENGER_WEB_URL") ?? "http://localhost:5148";
-        driver.Navigate().GoToUrl(url);
-
+        driver.Navigate().GoToUrl(Environment.GetEnvironmentVariable("MESSENGER_WEB_URL")!);
         Assert.Contains("Messenger", driver.Title);
         Assert.True(driver.FindElement(By.Id("authForm")).Displayed);
         Assert.True(driver.FindElement(By.Id("googleLogin")).Displayed);

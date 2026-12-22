@@ -15,6 +15,7 @@ using System.Security.Claims;
 using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddProblemDetails();
 
 builder.Services.AddDbContext<MessengerDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
@@ -53,9 +54,7 @@ builder.Services.AddAuthentication(options =>
         var path = context.Request.Path;
         var hasBearer = context.Request.Headers.Authorization
             .ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase);
-
-        return hasBearer || path.StartsWithSegments("/api") ||
-               path.StartsWithSegments("/chatHub")
+        return hasBearer || path.StartsWithSegments("/api") || path.StartsWithSegments("/chatHub")
             ? JwtBearerDefaults.AuthenticationScheme
             : IdentityConstants.ApplicationScheme;
     };
@@ -86,16 +85,13 @@ builder.Services.AddAuthentication(options =>
         RoleClaimType = ClaimTypes.Role,
         ClockSkew = TimeSpan.FromSeconds(30)
     };
-
     options.Events = new JwtBearerEvents
     {
         OnMessageReceived = context =>
         {
-            var accessToken = context.Request.Query["access_token"];
-            if (!string.IsNullOrEmpty(accessToken) &&
-                context.HttpContext.Request.Path.StartsWithSegments("/chatHub"))
-                context.Token = accessToken;
-
+            var token = context.Request.Query["access_token"];
+            if (!string.IsNullOrEmpty(token) && context.HttpContext.Request.Path.StartsWithSegments("/chatHub"))
+                context.Token = token;
             return Task.CompletedTask;
         }
     };
@@ -104,9 +100,9 @@ builder.Services.AddAuthentication(options =>
 builder.Services.AddSignalR();
 builder.Services.AddMemoryCache();
 
-var logParserSettings = new LogParserSettings();
-builder.Configuration.GetSection("LogParser").Bind(logParserSettings);
-builder.Services.AddSingleton(logParserSettings);
+var parserSettings = new LogParserSettings();
+builder.Configuration.GetSection("LogParser").Bind(parserSettings);
+builder.Services.AddSingleton(parserSettings);
 builder.Services.AddScoped<ILogParserService, LogParserService>();
 builder.Services.AddScoped<IUserSyncService, UserSyncService>();
 builder.Services.AddScoped<IJwtService, JwtService>();
@@ -117,27 +113,21 @@ builder.Services.AddHangfire(config => config
     .UseRecommendedSerializerSettings()
     .UsePostgreSqlStorage(builder.Configuration.GetConnectionString("DefaultConnection")));
 builder.Services.AddHangfireServer();
-
 builder.Services.AddControllersWithViews();
 
-var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
-builder.Services.AddCors(options =>
+var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+builder.Services.AddCors(options => options.AddPolicy("WebClient", policy =>
 {
-    options.AddPolicy("WebClient", policy =>
-    {
-        if (allowedOrigins.Length > 0)
-            policy.WithOrigins(allowedOrigins).AllowCredentials()
-                  .AllowAnyHeader().AllowAnyMethod();
-        else
-            policy.SetIsOriginAllowed(_ => false);
-    });
-});
+    if (origins.Length > 0)
+        policy.WithOrigins(origins).AllowCredentials().AllowAnyHeader().AllowAnyMethod();
+    else
+        policy.SetIsOriginAllowed(_ => false);
+}));
 
 var app = builder.Build();
-
 if (!app.Environment.IsDevelopment())
 {
-    app.UseExceptionHandler("/Home/Error");
+    app.UseExceptionHandler();
     app.UseHsts();
 }
 else
@@ -153,27 +143,22 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
-app.MapControllerRoute(
-    name: "default",
-    pattern: "{controller=Home}/{action=Index}/{id?}");
+app.MapControllerRoute(name: "default", pattern: "{controller=Home}/{action=Index}/{id?}");
 app.MapHub<ChatHub>("/chatHub");
-
 app.UseHangfireDashboard("/hangfire", new DashboardOptions
 {
     Authorization = [new AdminDashboardAuthorizationFilter()]
 });
 
 RecurringJob.AddOrUpdate<ILogParserService>(
-    "parse-logs",
-    service => service.ParseAllLogsAsync(),
-    logParserSettings.CronSchedule);
+    "parse-logs", service => service.ParseAllLogsAsync(), parserSettings.CronSchedule);
 
 using (var scope = app.Services.CreateScope())
 {
     var services = scope.ServiceProvider;
     var roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();
     var userManager = services.GetRequiredService<UserManager<IdentityUser>>();
-    var dbContext = services.GetRequiredService<MessengerDbContext>();
+    var db = services.GetRequiredService<MessengerDbContext>();
 
     foreach (var roleName in new[] { "Admin", "User" })
     {
@@ -181,71 +166,57 @@ using (var scope = app.Services.CreateScope())
         {
             var result = await roleManager.CreateAsync(new IdentityRole(roleName));
             if (!result.Succeeded)
-                throw new InvalidOperationException(
-                    $"Failed to create Identity role {roleName}: " +
+                throw new InvalidOperationException($"Failed to create Identity role {roleName}: " +
                     string.Join(", ", result.Errors.Select(e => e.Description)));
         }
     }
 
     var adminEmail = builder.Configuration["InitialAdmin:Email"] ?? "admin@messenger.com";
     var adminPassword = builder.Configuration["InitialAdmin:Password"];
-    var adminUser = await userManager.FindByEmailAsync(adminEmail);
+    var admin = await userManager.FindByEmailAsync(adminEmail);
 
-    if (adminUser == null && !string.IsNullOrWhiteSpace(adminPassword))
+    if (admin == null && !string.IsNullOrWhiteSpace(adminPassword))
     {
-        adminUser = new IdentityUser
-        {
-            UserName = adminEmail,
-            Email = adminEmail,
-            EmailConfirmed = true
-        };
-
-        var createResult = await userManager.CreateAsync(adminUser, adminPassword);
-        if (!createResult.Succeeded)
-            throw new InvalidOperationException(
-                "Failed to create administrator: " +
-                string.Join(", ", createResult.Errors.Select(e => e.Description)));
+        admin = new IdentityUser { UserName = adminEmail, Email = adminEmail, EmailConfirmed = true };
+        var created = await userManager.CreateAsync(admin, adminPassword);
+        if (!created.Succeeded)
+            throw new InvalidOperationException("Failed to create administrator: " +
+                string.Join(", ", created.Errors.Select(e => e.Description)));
     }
 
-    if (adminUser != null)
+    if (admin != null)
     {
-        if (!await userManager.IsInRoleAsync(adminUser, "Admin"))
+        if (!await userManager.IsInRoleAsync(admin, "Admin"))
         {
-            var addRole = await userManager.AddToRoleAsync(adminUser, "Admin");
-            if (!addRole.Succeeded)
-                throw new InvalidOperationException(
-                    "Failed to assign Admin role: " +
-                    string.Join(", ", addRole.Errors.Select(e => e.Description)));
+            var added = await userManager.AddToRoleAsync(admin, "Admin");
+            if (!added.Succeeded)
+                throw new InvalidOperationException("Failed to assign Admin role: " +
+                    string.Join(", ", added.Errors.Select(e => e.Description)));
         }
 
-        var adminRole = await dbContext.Roles.FirstOrDefaultAsync(r => r.Name == "Admin");
+        var adminRole = await db.Roles.FirstOrDefaultAsync(r => r.Name == "Admin");
         if (adminRole == null)
         {
             adminRole = new Role { Id = Guid.NewGuid(), Name = "Admin" };
-            dbContext.Roles.Add(adminRole);
+            db.Roles.Add(adminRole);
         }
 
-        var appAdmin = await dbContext.Users.FirstOrDefaultAsync(u => u.Email == adminEmail);
+        var appAdmin = await db.Users.FirstOrDefaultAsync(u => u.Email == adminEmail);
         if (appAdmin == null)
         {
             appAdmin = new User
             {
-                Id = Guid.NewGuid(),
-                Name = "Administrator",
-                Email = adminEmail,
-                Provider = "Local",
-                Role = adminRole,
-                IdentityUserId = adminUser.Id
+                Id = Guid.NewGuid(), Name = "Administrator", Email = adminEmail,
+                Provider = "Local", Role = adminRole, IdentityUserId = admin.Id
             };
-            dbContext.Users.Add(appAdmin);
+            db.Users.Add(appAdmin);
         }
         else
         {
-            appAdmin.IdentityUserId = adminUser.Id;
+            appAdmin.IdentityUserId = admin.Id;
             appAdmin.RoleId = adminRole.Id;
         }
-
-        await dbContext.SaveChangesAsync();
+        await db.SaveChangesAsync();
     }
 }
 
