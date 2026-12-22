@@ -39,7 +39,7 @@ jobs:
       - name: Run tests with coverage and Allure
         env:
           MESSENGER_WEB_URL: http://localhost:5148
-        run: dotnet test messenger/Messenger.Tests/Messenger.Tests.csproj --no-build --configuration Release --settings messenger/Messenger.Tests/allure.runsettings --collect:"XPlat Code Coverage" --results-directory TestResults
+        run: dotnet test messenger/Messenger.Tests/Messenger.Tests.csproj --no-build --configuration Release --settings messenger/Messenger.Tests/allure.runsettings --logger "console;verbosity=normal" --collect:"XPlat Code Coverage" --results-directory TestResults
       - name: Install report tools
         if: success()
         run: |
