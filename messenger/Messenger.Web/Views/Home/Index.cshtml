@@ -1,8 +1,61 @@
-﻿@{
-    ViewData["Title"] = "Home Page";
+@inject IConfiguration Configuration
+@{
+    ViewData["Title"] = "Messenger";
 }
+<div id="messengerApp" class="app-shell" data-api-base="@Configuration["Api:BaseUrl"]">
+    <aside class="sidebar">
+        <div class="brand"><span class="brand-mark">M</span><div><strong>Messenger</strong><small>Private workspace</small></div></div>
+        <div class="account-panel"><div class="avatar" id="avatar">?</div><div><strong id="accountName">Не авторизован</strong><small id="accountEmail">Войдите, чтобы продолжить</small></div></div>
+        <nav class="side-nav">
+            <button class="nav-link active" data-panel="chatPanel">Сообщения</button>
+            <button class="nav-link" data-panel="filesPanel">Файлы</button>
+            <button class="nav-link" data-panel="logsPanel">Логи</button>
+            <button class="nav-link" data-panel="urlsPanel">URL-адреса</button>
+        </nav>
+        <div class="sidebar-bottom"><span class="status-dot"></span> API connection</div>
+    </aside>
+    <main class="main-area">
+        <section id="authPanel" class="auth-card">
+            <div class="auth-heading"><span class="eyebrow">WELCOME BACK</span><h1>Войдите в Messenger</h1><p>Общайтесь, обменивайтесь файлами и анализируйте журналы.</p></div>
+            <div class="auth-tabs"><button id="showLogin" class="active">Вход</button><button id="showRegister">Регистрация</button></div>
+            <form id="authForm">
+                <label id="nameField" class="hidden">Имя<input id="name" autocomplete="name" /></label>
+                <label>Email<input id="email" type="email" required autocomplete="username" /></label>
+                <label>Пароль<input id="password" type="password" required minlength="8" autocomplete="current-password" /></label>
+                <button class="primary-button full" type="submit" id="authSubmit">Войти</button>
+            </form>
+            <div class="auth-divider">или</div>
+            <a class="google-button" id="googleLogin" href="#">Продолжить с Google</a>
+            <p id="authMessage" class="message" role="status"></p>
+        </section>
 
-<div class="text-center">
-    <h1 class="display-4">Welcome</h1>
-    <p>Learn about <a href="https://learn.microsoft.com/aspnet/core">building Web apps with ASP.NET Core</a>.</p>
+        <div id="workspace" class="workspace hidden">
+            <header class="topbar"><div><span class="eyebrow">YOUR WORKSPACE</span><h1 id="pageTitle">Сообщения</h1></div><button id="logoutButton" class="secondary-button">Выйти</button></header>
+            <section id="chatPanel" class="content-panel">
+                <div class="chat-layout">
+                    <div class="people-card"><div class="section-heading"><h2>Контакты</h2><button id="refreshUsers" class="icon-button">↻</button></div><div id="usersList" class="users-list"></div></div>
+                    <div class="conversation-card"><div class="conversation-heading"><div class="avatar" id="chatAvatar">—</div><div><h2 id="chatTitle">Выберите собеседника</h2><small id="chatSubtitle">Личные сообщения</small></div><span id="connectionStatus" class="connection-status">Отключено</span></div><div id="messagesList" class="messages-list"><div class="empty-state">Выберите контакт слева.</div></div><form id="messageForm" class="message-form"><input id="messageInput" maxlength="4000" placeholder="Напишите сообщение..." disabled /><button id="sendMessageButton" class="primary-button" disabled>Отправить</button></form></div>
+                </div>
+            </section>
+            <section id="filesPanel" class="content-panel hidden">
+                <div class="section-heading"><div><h2>Ваши файлы</h2><p>Максимальный размер — 10 МБ.</p></div><button id="refreshFiles" class="secondary-button">Обновить</button></div>
+                <form id="uploadForm" class="upload-box"><input type="file" id="fileInput" required /><button class="primary-button">Загрузить файл</button><progress id="uploadProgress" max="100" value="0"></progress><span id="uploadStatus" class="muted"></span></form>
+                <div id="filesList" class="data-list"></div><pre id="filePreview" class="file-preview hidden"></pre>
+            </section>
+            <section id="logsPanel" class="content-panel hidden">
+                <div class="section-heading"><div><h2>Анализ логов</h2><p>Фильтрация по периоду и IP. Раздел доступен администраторам.</p></div><button id="parseLogs" class="primary-button">Запустить парсинг</button></div>
+                <form id="logFilters" class="filter-row"><label>С даты<input type="datetime-local" id="logFrom" /></label><label>По дату<input type="datetime-local" id="logTo" /></label><label>IP<input id="logIp" placeholder="127.0.0.1" /></label><button class="secondary-button">Применить</button></form>
+                <div class="log-tabs"><button data-log-mode="entries" class="active">Записи</button><button data-log-mode="ip">По IP</button><button data-log-mode="date">По датам</button></div><div id="logsList" class="data-list"></div>
+            </section>
+            <section id="urlsPanel" class="content-panel hidden">
+                <div class="section-heading"><div><h2>Список URL</h2><p>Добавляйте адреса, выбирайте и открывайте их.</p></div></div>
+                <form id="urlForm" class="url-form"><input id="urlInput" type="url" placeholder="https://example.com" required /><input id="urlLabel" placeholder="Название" /><button class="primary-button">Добавить URL</button></form><div id="urlsList" class="data-list"></div>
+            </section>
+        </div>
+        <div id="toast" class="toast" role="status"></div>
+    </main>
 </div>
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/@microsoft/signalr@8.0.7/dist/browser/signalr.min.js"></script>
+    <script src="~/js/site.js" asp-append-version="true"></script>
+}
