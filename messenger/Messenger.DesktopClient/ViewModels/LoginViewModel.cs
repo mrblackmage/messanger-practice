@@ -1,4 +1,6 @@
-﻿using System.Windows;
+﻿using System.Net.Http;
+using System.Net.Mail;
+using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Messenger.DesktopClient.Models.Dto;
@@ -15,6 +17,7 @@ public partial class LoginViewModel : ObservableObject
     [ObservableProperty] private string _name = "";
     [ObservableProperty] private bool _isRegisterMode;
     [ObservableProperty] private string _errorMessage = "";
+    [ObservableProperty] private bool _isBusy;
 
     public LoginViewModel(ApiService apiService)
     {
@@ -24,55 +27,124 @@ public partial class LoginViewModel : ObservableObject
     [RelayCommand]
     private async Task SubmitAsync()
     {
+        System.Diagnostics.Debug.WriteLine(
+            $"[REGISTER DEBUG] SubmitCommand вызван. Режим регистрации: {IsRegisterMode}");
+
+        if (IsBusy)
+            return;
+
         ErrorMessage = "";
 
-        Console.WriteLine($"[Login] Mode: {(IsRegisterMode ? "Register" : "Login")}");
-        Console.WriteLine($"[Login] Email: {Email}, Name: {Name}");
+        // Проверка обязательных полей
+        if (string.IsNullOrWhiteSpace(Email))
+        {
+            ErrorMessage = "Введите email";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(Password))
+        {
+            ErrorMessage = "Введите пароль";
+            return;
+        }
+
+        if (!IsValidEmail(Email))
+        {
+            ErrorMessage = "Введите корректный email";
+            return;
+        }
+
+        if (IsRegisterMode)
+        {
+            if (string.IsNullOrWhiteSpace(Name))
+            {
+                ErrorMessage = "Введите имя";
+                return;
+            }
+
+            if (Password.Length < 8 || !Password.Any(char.IsDigit))
+            {
+                ErrorMessage = "Пароль должен содержать минимум 8 символов и хотя бы одну цифру";
+                return;
+            }
+        }
 
         try
         {
+            IsBusy = true;
+
             TokenDto? token;
 
             if (IsRegisterMode)
             {
-                if (string.IsNullOrWhiteSpace(Name))
-                {
-                    ErrorMessage = "Введите имя";
-                    Console.WriteLine("[Login] ERROR: имя пустое");
-                    return;
-                }
-                Console.WriteLine("[Login] Calling RegisterAsync...");
-                token = await _apiService.RegisterAsync(Name, Email, Password);
+                token = await _apiService.RegisterAsync(
+                    Name.Trim(),
+                    Email.Trim(),
+                    Password);
             }
             else
             {
-                Console.WriteLine("[Login] Calling LoginAsync...");
-                token = await _apiService.LoginAsync(Email, Password);
+                token = await _apiService.LoginAsync(
+                    Email.Trim(),
+                    Password);
             }
 
-            Console.WriteLine($"[Login] Token received: {token != null}");
-            Console.WriteLine($"[Login] Token.UserName: {token?.UserName}");
-
-            if (token == null)
+            if (token == null || string.IsNullOrWhiteSpace(token.Token))
             {
-                ErrorMessage = "Неверные данные или ошибка сервера";
-                Console.WriteLine("[Login] ERROR: Token is null");
+                ErrorMessage = "Сервер не вернул токен авторизации";
                 return;
             }
 
-            Console.WriteLine("[Login] Opening ChatWindow...");
             var chatWindow = new Views.ChatWindow(_apiService);
+            Application.Current.MainWindow = chatWindow;
             chatWindow.Show();
 
-            Application.Current.MainWindow?.Close();
+            // Закрываем окно авторизации после успешного входа
+            foreach (Window window in Application.Current.Windows)
+            {
+                if (window != chatWindow &&
+                    window is Views.LoginWindow)
+                {
+                    window.Close();
+                    break;
+                }
+            }
+        }
+        catch (HttpRequestException ex)
+        {
+            ErrorMessage = $"Ошибка соединения с сервером: {ex.Message}";
+        }
+        catch (TaskCanceledException)
+        {
+            ErrorMessage = "Сервер не ответил вовремя. Проверьте подключение к туннелю.";
         }
         catch (Exception ex)
         {
             ErrorMessage = $"Ошибка: {ex.Message}";
-            Console.WriteLine($"[Login] EXCEPTION: {ex}");
+        }
+        finally
+        {
+            IsBusy = false;
         }
     }
 
     [RelayCommand]
-    private void ToggleMode() => IsRegisterMode = !IsRegisterMode;
+    private void ToggleMode()
+    {
+        IsRegisterMode = !IsRegisterMode;
+        ErrorMessage = "";
+    }
+
+    private static bool IsValidEmail(string email)
+    {
+        try
+        {
+            var address = new MailAddress(email);
+            return address.Address == email.Trim();
+        }
+        catch
+        {
+            return false;
+        }
+    }
 }

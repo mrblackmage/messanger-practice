@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Windows;
 using Microsoft.Extensions.DependencyInjection;
 using Messenger.DesktopClient.Services;
@@ -9,17 +10,49 @@ public partial class ChatWindow : Window
 {
     private readonly ChatViewModel _viewModel;
     private readonly ChatService _chatService;
+    private bool _isClosing;
 
     public ChatWindow(ApiService apiService)
     {
         InitializeComponent();
 
-        // ✅ Создаём НОВЫЙ ChatService для каждого окна
         _chatService = App.Services.GetRequiredService<ChatService>();
+
         _viewModel = new ChatViewModel(apiService, _chatService);
         DataContext = _viewModel;
 
-        Loaded += async (s, e) => await _viewModel.InitializeAsync();
-        Closing += async (s, e) => await _chatService.DisconnectAsync();
+        Loaded += async (_, _) =>
+        {
+            await _viewModel.InitializeAsync();
+        };
+
+        Closing += OnClosing;
+    }
+
+    private async void OnClosing(object? sender, CancelEventArgs e)
+    {
+        if (_isClosing)
+            return;
+
+        e.Cancel = true;
+        _isClosing = true;
+
+        try
+        {
+            await _chatService.DisconnectAsync();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(
+                $"Ошибка отключения: {ex.Message}",
+                "Messenger",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+        finally
+        {
+            Closing -= OnClosing;
+            Close();
+        }
     }
 }

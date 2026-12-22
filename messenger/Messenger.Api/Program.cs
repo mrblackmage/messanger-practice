@@ -228,5 +228,4 @@ using (var scope = app.Services.CreateScope())
         Console.WriteLine("[Init] Администратор синхронизирован с Users");
     }
 }
-
 app.Run();

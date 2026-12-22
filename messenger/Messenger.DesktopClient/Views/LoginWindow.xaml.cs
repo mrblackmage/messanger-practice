@@ -14,12 +14,14 @@ public partial class LoginWindow : Window
         DataContext = new LoginViewModel(App.Services.GetRequiredService<ApiService>());
     }
 
-    private void PasswordBox_PasswordChanged(object sender, RoutedEventArgs e)
+    private void PasswordBox_PasswordChanged(
+        object sender,
+        RoutedEventArgs e)
     {
-        if (DataContext is LoginViewModel vm)
+        if (DataContext is LoginViewModel vm &&
+            sender is PasswordBox passwordBox)
         {
-            vm.Password = ((PasswordBox)sender).Password;
-            System.Diagnostics.Debug.WriteLine($"[DEBUG] Пароль изменён: {vm.Password.Length} символов");
+            vm.Password = passwordBox.Password;
         }
     }
 }

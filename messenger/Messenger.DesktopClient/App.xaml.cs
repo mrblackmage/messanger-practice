@@ -1,4 +1,5 @@
-﻿using System.Net.Http;
+﻿
+using System.Net.Http;
 using System.Windows;
 using Microsoft.Extensions.DependencyInjection;
 using Messenger.DesktopClient.Services;
@@ -16,20 +17,18 @@ public partial class App : Application
 
         var services = new ServiceCollection();
 
-        var httpClient = new HttpClient
+        services.AddSingleton<HttpClient>(_ => new HttpClient
         {
-            BaseAddress = new Uri("https://78fxtfhk-7046.jpe1.devtunnels.ms")
-        };
-
-        httpClient.DefaultRequestHeaders.Add("X-Tunnel-Skip-AntiPhishing-Page", "true");
-        services.AddSingleton(httpClient);
+            Timeout = TimeSpan.FromSeconds(30)
+        });
 
         services.AddSingleton<ApiService>();
-        services.AddTransient<ChatService>(); 
+        services.AddTransient<ChatService>();
 
         Services = services.BuildServiceProvider();
 
         var loginWindow = new LoginWindow();
+        MainWindow = loginWindow;
         loginWindow.Show();
     }
 }

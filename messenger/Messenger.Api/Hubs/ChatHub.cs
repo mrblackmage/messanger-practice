@@ -23,7 +23,18 @@ public class ChatHub : Hub
         var userName = Context.User?.FindFirstValue(ClaimTypes.Name);
         
         Console.WriteLine($"[SignalR] Подключился: {userName} (UserId: {userId})");
-        
+
+        Console.WriteLine(
+            $"[SignalR DEBUG] UserIdentifier: {Context.UserIdentifier}");
+
+        Console.WriteLine(
+            $"[SignalR DEBUG] NameIdentifier: " +
+            $"{Context.User?.FindFirstValue(ClaimTypes.NameIdentifier)}");
+
+        Console.WriteLine(
+            $"[SignalR DEBUG] Sub: " +
+            $"{Context.User?.FindFirstValue("sub")}");
+
         if (userId != null && userName != null)
         {
             await Clients.Others.SendAsync("UserConnected", new { userId, userName });
@@ -76,6 +87,12 @@ public class ChatHub : Hub
 
         _dbContext.Messages.Add(message);
         await _dbContext.SaveChangesAsync();
+
+        Console.WriteLine(
+            $"[SignalR DEBUG] Sending to: {receiverId}");
+
+        Console.WriteLine(
+            $"[SignalR DEBUG] Sender: {senderId}");
 
         await Clients.User(receiverId).SendAsync("ReceiveMessage", new
         {

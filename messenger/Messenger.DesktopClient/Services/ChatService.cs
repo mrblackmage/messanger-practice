@@ -30,7 +30,7 @@ public class ChatService : IDisposable
 
     public async Task ConnectAsync(string token)
     {
-        var hubUrl = $"{ApiService.BaseUrl}/chatHub";
+        var hubUrl = $"{ApiService.BaseUrl.TrimEnd('/')}/chatHub";
         Console.WriteLine($"[ChatService] Starting connection to {hubUrl}");
         //Console.WriteLine($"[ChatService] Token: {token?.Substring(0, 20)}...");
 
