@@ -13,7 +13,7 @@ using Messenger.Api.Hubs;
 using Messenger.Core.Services;
 using Messenger.Infrastructure.Data;
 using Messenger.Infrastructure.Services;
-
+using Messenger.Core.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -64,7 +64,7 @@ builder.Services.AddAuthentication(options =>
         IssuerSigningKey = new SymmetricSecurityKey(
             Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Key"]!)),
 
-       
+
         NameClaimType = JwtRegisteredClaimNames.Sub,
         RoleClaimType = ClaimTypes.Role
     };
@@ -152,6 +152,8 @@ using (var scope = app.Services.CreateScope())
 {
     var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
     var userManager = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
+    var dbContext =
+    scope.ServiceProvider.GetRequiredService<MessengerDbContext>();
 
     // Создаём роль Admin, если её нет
     if (!await roleManager.RoleExistsAsync("Admin"))
@@ -186,6 +188,44 @@ using (var scope = app.Services.CreateScope())
     {
         await userManager.AddToRoleAsync(adminUser, "Admin");
         Console.WriteLine("[Init] Администратору добавлена роль Admin");
+    }
+
+    // Синхронизация администратора с таблицей Users
+    var appAdmin = await dbContext.Users
+        .FirstOrDefaultAsync(u => u.Email == adminEmail);
+
+    if (appAdmin == null)
+    {
+        // Создаём роль Admin в таблице приложения
+        var adminRole = await dbContext.Roles
+            .FirstOrDefaultAsync(r => r.Name == "Admin");
+
+        if (adminRole == null)
+        {
+            adminRole = new Messenger.Core.Models.Role
+            {
+                Id = Guid.NewGuid(),
+                Name = "Admin"
+            };
+
+            dbContext.Roles.Add(adminRole);
+            await dbContext.SaveChangesAsync();
+        }
+
+        // Создаём администратора в таблице Users
+        appAdmin = new Messenger.Core.Models.User
+        {
+            Id = Guid.NewGuid(),
+            Name = "Administrator",
+            Email = adminEmail,
+            Provider = "Local",
+            RoleId = adminRole.Id
+        };
+
+        dbContext.Users.Add(appAdmin);
+        await dbContext.SaveChangesAsync();
+
+        Console.WriteLine("[Init] Администратор синхронизирован с Users");
     }
 }
 

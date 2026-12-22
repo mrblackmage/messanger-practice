@@ -76,14 +76,25 @@ public class JwtService : IJwtService
 
         var ourUserId = ourUser.Id.ToString();
         var ourUserName = ourUser.Name;
-        var authClaims = new[]
+
+        // 1. Получаем роли пользователя из ASP.NET Identity
+        var userRoles = await _userManager.GetRolesAsync(identityUser);
+
+        // 2. Создаём список claims (вместо массива, чтобы добавить роли)
+        var authClaims = new List<Claim>
         {
-        new Claim(JwtRegisteredClaimNames.Sub, ourUserId),
-        new Claim(ClaimTypes.NameIdentifier, ourUserId),
-        new Claim(ClaimTypes.Name, ourUserName),
-        new Claim(ClaimTypes.Email, identityUser.Email!),
-        new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
-    };
+            new Claim(JwtRegisteredClaimNames.Sub, ourUserId),
+            new Claim(ClaimTypes.NameIdentifier, ourUserId),
+            new Claim(ClaimTypes.Name, ourUserName),
+            new Claim(ClaimTypes.Email, identityUser.Email!),
+            new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+        };
+
+        // 3. Добавляем каждую роль в JWT-токен (нужно для [Authorize(Roles = "Admin")])
+        foreach (var role in userRoles)
+        {
+            authClaims.Add(new Claim(ClaimTypes.Role, role));
+        }
 
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_configuration["Jwt:Key"]!));
         var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);

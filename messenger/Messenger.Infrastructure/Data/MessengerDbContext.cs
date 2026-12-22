@@ -10,11 +10,12 @@ public class MessengerDbContext : IdentityDbContext<IdentityUser, IdentityRole, 
     public MessengerDbContext(DbContextOptions<MessengerDbContext> options)
         : base(options) { }
 
-    public DbSet<User> Users => Set<User>();
-    public DbSet<Role> Roles => Set<Role>();
+    public new DbSet<User> Users => Set<User>();
+    public new DbSet<Role> Roles => Set<Role>();
     public DbSet<Message> Messages => Set<Message>();
     public DbSet<LogEntry> LogEntries => Set<LogEntry>();
     public DbSet<UploadedFile> UploadedFiles => Set<UploadedFile>();
+
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

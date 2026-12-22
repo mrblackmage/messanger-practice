@@ -16,7 +16,7 @@ partial class MessengerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221165301_InitialCreate";
+    public override string LastMigrationId => "20261222074602_AddRefererToLogEntries";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -39,6 +39,9 @@ partial class MessengerDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("Method")
                     .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("Referer")
                     .HasColumnType("text");
 
                 b.Property<long>("Size")
