@@ -13,6 +13,7 @@ namespace Messenger.Api.Controllers;
 public sealed class FilesController : ControllerBase
 {
     private const long DefaultMaxFileSize = 10 * 1024 * 1024;
+    private const long RequestOverhead = 2 * 1024 * 1024;
     private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".txt", ".log", ".csv", ".json", ".xml", ".pdf", ".png", ".jpg", ".jpeg", ".docx"
@@ -54,28 +55,37 @@ public sealed class FilesController : ControllerBase
     }
 
     [HttpPost("upload")]
-    [RequestSizeLimit(DefaultMaxFileSize + 65536)]
-    [RequestFormLimits(MultipartBodyLengthLimit = DefaultMaxFileSize + 65536)]
+    [RequestSizeLimit(DefaultMaxFileSize + RequestOverhead)]
+    [RequestFormLimits(MultipartBodyLengthLimit = DefaultMaxFileSize + RequestOverhead)]
     public async Task<IActionResult> Upload(
         IFormFile? file,
         CancellationToken cancellationToken)
     {
         var userId = GetUserId();
         if (userId == null) return Unauthorized();
+
         if (file == null || file.Length == 0)
             return BadRequest(new { message = "Выберите непустой файл." });
 
-        var maxSize = _configuration.GetValue<long?>("Files:MaxFileSizeBytes") ?? DefaultMaxFileSize;
+        var maxSize = _configuration.GetValue<long?>("Files:MaxFileSizeBytes")
+                      ?? DefaultMaxFileSize;
+
         if (file.Length > maxSize)
             return StatusCode(StatusCodes.Status413PayloadTooLarge,
                 new { message = $"Размер файла превышает лимит {maxSize} байт." });
 
         var originalName = Path.GetFileName(file.FileName);
         var extension = Path.GetExtension(originalName);
+
         if (!AllowedExtensions.Contains(extension))
             return BadRequest(new { message = "Тип файла не поддерживается." });
 
-        var directory = Path.Combine(_environment.ContentRootPath, "App_Data", "uploads", userId.Value.ToString("N"));
+        var directory = Path.Combine(
+            _environment.ContentRootPath,
+            "App_Data",
+            "uploads",
+            userId.Value.ToString("N"));
+
         Directory.CreateDirectory(directory);
 
         var id = Guid.NewGuid();
@@ -90,7 +100,11 @@ public sealed class FilesController : ControllerBase
             Id = id,
             UserId = userId.Value,
             FileName = originalName,
-            FilePath = Path.Combine("App_Data", "uploads", userId.Value.ToString("N"), storedName),
+            FilePath = Path.Combine(
+                "App_Data",
+                "uploads",
+                userId.Value.ToString("N"),
+                storedName),
             Size = file.Length,
             UploadDate = DateTime.UtcNow
         };
@@ -108,13 +122,16 @@ public sealed class FilesController : ControllerBase
     }
 
     [HttpGet("{id:guid}/content")]
-    public async Task<IActionResult> GetContent(Guid id, CancellationToken cancellationToken)
+    public async Task<IActionResult> GetContent(
+        Guid id,
+        CancellationToken cancellationToken)
     {
         var entity = await FindOwnedFileAsync(id, cancellationToken);
         if (entity == null) return NotFound();
 
         var extension = Path.GetExtension(entity.FileName);
         var textExtensions = new[] { ".txt", ".log", ".csv", ".json", ".xml" };
+
         if (!textExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
             return BadRequest(new { message = "Предпросмотр доступен только для текстовых файлов." });
 
@@ -130,7 +147,9 @@ public sealed class FilesController : ControllerBase
     }
 
     [HttpGet("{id:guid}/download")]
-    public async Task<IActionResult> Download(Guid id, CancellationToken cancellationToken)
+    public async Task<IActionResult> Download(
+        Guid id,
+        CancellationToken cancellationToken)
     {
         var entity = await FindOwnedFileAsync(id, cancellationToken);
         if (entity == null) return NotFound();
@@ -142,16 +161,20 @@ public sealed class FilesController : ControllerBase
     }
 
     [HttpDelete("{id:guid}")]
-    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
+    public async Task<IActionResult> Delete(
+        Guid id,
+        CancellationToken cancellationToken)
     {
         var entity = await FindOwnedFileAsync(id, cancellationToken);
         if (entity == null) return NotFound();
 
         var path = GetSafePath(entity.FilePath);
-        if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
+        if (System.IO.File.Exists(path))
+            System.IO.File.Delete(path);
 
         _db.UploadedFiles.Remove(entity);
         await _db.SaveChangesAsync(cancellationToken);
+
         return NoContent();
     }
 
@@ -159,13 +182,17 @@ public sealed class FilesController : ControllerBase
     {
         var value = User.FindFirstValue(ClaimTypes.NameIdentifier) ??
                     User.FindFirstValue("sub");
+
         return Guid.TryParse(value, out var id) ? id : null;
     }
 
-    private Task<UploadedFile?> FindOwnedFileAsync(Guid id, CancellationToken cancellationToken)
+    private Task<UploadedFile?> FindOwnedFileAsync(
+        Guid id,
+        CancellationToken cancellationToken)
     {
         var userId = GetUserId();
-        if (userId == null) return Task.FromResult<UploadedFile?>(null);
+        if (userId == null)
+            return Task.FromResult<UploadedFile?>(null);
 
         return _db.UploadedFiles.FirstOrDefaultAsync(
             file => file.Id == id && file.UserId == userId.Value,
@@ -176,8 +203,12 @@ public sealed class FilesController : ControllerBase
     {
         var root = Path.GetFullPath(_environment.ContentRootPath);
         var fullPath = Path.GetFullPath(Path.Combine(root, relativePath));
-        if (!fullPath.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+
+        if (!fullPath.StartsWith(
+                root + Path.DirectorySeparatorChar,
+                StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Invalid stored file path.");
+
         return fullPath;
     }
 }

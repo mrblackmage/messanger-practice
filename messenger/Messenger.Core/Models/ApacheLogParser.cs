@@ -1,3 +1,4 @@
+
 using System.Globalization;
 using System.Text.RegularExpressions;
 
@@ -12,18 +13,26 @@ public static class ApacheLogParser
     public static bool TryParse(string? line, out LogEntry? entry)
     {
         entry = null;
-        if (string.IsNullOrWhiteSpace(line)) return false;
+
+        if (string.IsNullOrWhiteSpace(line))
+            return false;
 
         var match = Pattern.Match(line);
-        if (!match.Success) return false;
+
+        if (!match.Success)
+            return false;
 
         var dateValue = match.Groups[4].Value;
-        // Apache timestamps commonly use offsets such as -0700; .NET's zzz expects -07:00.
+
+        // Convert +0300 to +03:00 for .NET parsing.
         var offsetStart = dateValue.Length - 5;
+
         if (offsetStart >= 0 &&
             (dateValue[offsetStart] == '+' || dateValue[offsetStart] == '-') &&
             dateValue.AsSpan(offsetStart + 1, 4).ToString().All(char.IsDigit))
+        {
             dateValue = dateValue.Insert(dateValue.Length - 2, ":");
+        }
 
         if (!DateTimeOffset.TryParseExact(
                 dateValue,
@@ -31,13 +40,27 @@ public static class ApacheLogParser
                 CultureInfo.InvariantCulture,
                 DateTimeStyles.None,
                 out var timestamp))
+        {
             return false;
+        }
 
-        var request = match.Groups[5].Value.Split(' ', 3, StringSplitOptions.RemoveEmptyEntries);
-        if (request.Length < 2 || !int.TryParse(match.Groups[6].Value, out var statusCode))
+        var request = match.Groups[5].Value.Split(
+            ' ',
+            3,
+            StringSplitOptions.RemoveEmptyEntries);
+
+        if (request.Length < 2 ||
+            !int.TryParse(match.Groups[6].Value, out var statusCode))
+        {
             return false;
+        }
 
-        var size = long.TryParse(match.Groups[7].Value, out var parsedSize) ? parsedSize : 0;
+        var size = long.TryParse(
+            match.Groups[7].Value,
+            out var parsedSize)
+            ? parsedSize
+            : 0;
+
         entry = new LogEntry
         {
             Id = Guid.NewGuid(),
@@ -47,9 +70,14 @@ public static class ApacheLogParser
             Url = request[1],
             StatusCode = statusCode,
             Size = size,
-            Referer = match.Groups[8].Value == "-" ? null : match.Groups[8].Value,
-            UserAgent = match.Groups[9].Value == "-" ? null : match.Groups[9].Value
+            Referer = match.Groups[8].Value == "-"
+                ? null
+                : match.Groups[8].Value,
+            UserAgent = match.Groups[9].Value == "-"
+                ? null
+                : match.Groups[9].Value
         };
+
         return true;
     }
 }
