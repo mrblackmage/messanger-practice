@@ -361,3 +361,14 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+# Local database backups
+*.backup
+*.dump
+
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+
+# Local ASP.NET configuration
+appsettings.Local.json

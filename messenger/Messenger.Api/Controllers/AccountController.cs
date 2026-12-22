@@ -1,18 +1,23 @@
 ﻿using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.Authentication.Google;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Messenger.Core.Services;
-using System.Security.Claims;
 
 namespace Messenger.Api.Controllers;
 
 public class AccountController : Controller
 {
+    private readonly SignInManager<IdentityUser> _signInManager;
+    private readonly UserManager<IdentityUser> _userManager;
     private readonly IUserSyncService _userSyncService;
 
-    public AccountController(IUserSyncService userSyncService)
+    public AccountController(
+        SignInManager<IdentityUser> signInManager,
+        UserManager<IdentityUser> userManager,
+        IUserSyncService userSyncService)
     {
+        _signInManager = signInManager;
+        _userManager = userManager;
         _userSyncService = userSyncService;
     }
 
@@ -23,50 +28,125 @@ public class AccountController : Controller
     }
 
     [HttpPost]
-    public IActionResult ExternalLogin(string provider = "Google")
+    public IActionResult ExternalLogin(
+        string provider = "Google",
+        string? returnUrl = null)
     {
-        var redirectUrl = Url.Action(nameof(ExternalLoginCallback), "Account");
-        var properties = new AuthenticationProperties { RedirectUri = redirectUrl };
+        var redirectUrl = Url.Action(
+            nameof(ExternalLoginCallback),
+            "Account",
+            new { returnUrl });
+
+        var properties = _signInManager.ConfigureExternalAuthenticationProperties(
+            provider,
+            redirectUrl!);
+
         return Challenge(properties, provider);
     }
 
     [HttpGet]
-    public async Task<IActionResult> ExternalLoginCallback(string? returnUrl = null)
+    public async Task<IActionResult> ExternalLoginCallback(
+        string? returnUrl = null,
+        string? remoteError = null)
     {
-        var result = await HttpContext.AuthenticateAsync(GoogleDefaults.AuthenticationScheme);
-
-        if (!result.Succeeded)
+        if (remoteError != null)
         {
             return RedirectToAction(nameof(Login));
         }
 
-        var email = result.Principal.FindFirstValue(ClaimTypes.Email) ?? "";
-        var name = result.Principal.FindFirstValue(ClaimTypes.Name) ?? "";
-        var identityUserId = result.Principal.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        var info = await _signInManager.GetExternalLoginInfoAsync();
 
-        var userId = await _userSyncService.SyncUserAsync(identityUserId, email, name, "Google");
-
-        var claims = new List<Claim>
+        if (info == null)
         {
-            new Claim(ClaimTypes.NameIdentifier, userId.ToString()),
-            new Claim(ClaimTypes.Email, email),
-            new Claim(ClaimTypes.Name, name),
-            new Claim("ExternalId", identityUserId)
-        };
+            return RedirectToAction(nameof(Login));
+        }
 
-        var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
-        var principal = new ClaimsPrincipal(identity);
+        // Ищем Identity-пользователя по привязанному Google-аккаунту.
+        var identityUser = await _userManager.FindByLoginAsync(
+            info.LoginProvider,
+            info.ProviderKey);
 
-        await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, principal);
-        await HttpContext.SignOutAsync(GoogleDefaults.AuthenticationScheme);
+        if (identityUser == null)
+        {
+            var email = info.Principal.FindFirst(
+                System.Security.Claims.ClaimTypes.Email)?.Value;
 
-        return returnUrl != null ? LocalRedirect(returnUrl) : RedirectToAction("Index", "Home");
+            var emailVerified = info.Principal.FindFirst("email_verified")?.Value;
+
+            var name = info.Principal.Identity?.Name ?? email ?? "Google User";
+
+            if (string.IsNullOrWhiteSpace(email) ||
+                !string.Equals(emailVerified, "true", StringComparison.OrdinalIgnoreCase))
+            {
+                return RedirectToAction(nameof(Login));
+            }
+
+            // Если пользователь уже зарегистрирован по email,
+            // привязываем к нему Google-аккаунт.
+            identityUser = await _userManager.FindByEmailAsync(email);
+
+            if (identityUser == null)
+            {
+                identityUser = new IdentityUser
+                {
+                    UserName = email,
+                    Email = email,
+                    EmailConfirmed = true
+                };
+
+                var createResult = await _userManager.CreateAsync(identityUser);
+
+                if (!createResult.Succeeded)
+                {
+                    return RedirectToAction(nameof(Login));
+                }
+            }
+
+            var loginResult = await _userManager.AddLoginAsync(
+                identityUser,
+                info);
+
+            if (!loginResult.Succeeded)
+            {
+                return RedirectToAction(nameof(Login));
+            }
+        }
+
+        var userEmail = identityUser.Email;
+
+        if (string.IsNullOrWhiteSpace(userEmail))
+        {
+            return RedirectToAction(nameof(Login));
+        }
+
+        var userName = info.Principal.Identity?.Name
+                       ?? identityUser.UserName
+                       ?? userEmail;
+
+        await _userSyncService.SyncUserAsync(
+            identityUser.Id,
+            userEmail,
+            userName,
+            "Google");
+
+        // Создаём обычную Identity application cookie.
+        await _signInManager.SignInAsync(
+            identityUser,
+            isPersistent: false);
+
+        await HttpContext.SignOutAsync(
+            IdentityConstants.ExternalScheme);
+
+        return !string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl)
+            ? LocalRedirect(returnUrl)
+            : RedirectToAction("Index", "Home");
     }
 
     [HttpPost]
     public async Task<IActionResult> Logout()
     {
-        await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        await _signInManager.SignOutAsync();
+
         return RedirectToAction("Index", "Home");
     }
 }

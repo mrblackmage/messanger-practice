@@ -15,17 +15,20 @@ namespace Messenger.Infrastructure.Services;
 public class JwtService : IJwtService
 {
     private readonly UserManager<IdentityUser> _userManager;
+    private readonly RoleManager<IdentityRole> _roleManager;
     private readonly IConfiguration _configuration;
     private readonly MessengerDbContext _dbContext;
     private readonly IUserSyncService _userSyncService;
 
     public JwtService(
         UserManager<IdentityUser> userManager,
+        RoleManager<IdentityRole> roleManager,
         IConfiguration configuration,
         MessengerDbContext dbContext,
         IUserSyncService userSyncService)
     {
         _userManager = userManager;
+        _roleManager = roleManager;
         _configuration = configuration;
         _dbContext = dbContext;
         _userSyncService = userSyncService;
@@ -34,15 +37,22 @@ public class JwtService : IJwtService
     public async Task<TokenDto?> GenerateTokenAsync(string email, string password)
     {
         var identityUser = await _userManager.FindByEmailAsync(email);
-        if (identityUser == null) return null;
+
+        if (identityUser == null)
+            return null;
 
         var isValid = await _userManager.CheckPasswordAsync(identityUser, password);
-        if (!isValid) return null;
+
+        if (!isValid)
+            return null;
 
         return await CreateTokenAsync(identityUser);
     }
 
-    public async Task<TokenDto?> RegisterAndGenerateTokenAsync(string name, string email, string password)
+    public async Task<TokenDto?> RegisterAndGenerateTokenAsync(
+        string name,
+        string email,
+        string password)
     {
         var identityUser = new IdentityUser
         {
@@ -51,36 +61,137 @@ public class JwtService : IJwtService
         };
 
         var result = await _userManager.CreateAsync(identityUser, password);
+
         if (!result.Succeeded)
         {
             foreach (var error in result.Errors)
-            {
                 Console.WriteLine($"Identity Error: {error.Description}");
-            }
+
             return null;
         }
-        var userId = await _userSyncService.SyncUserAsync(identityUser.Id, email, name, "Local");
+
+        await _userSyncService.SyncUserAsync(
+            identityUser.Id,
+            email,
+            name,
+            "Local");
 
         return await CreateTokenAsync(identityUser);
     }
 
-    private async Task<TokenDto> CreateTokenAsync(IdentityUser identityUser)
+    public async Task<TokenDto?> GenerateTokenForExternalUserAsync(
+    string identityUserId)
     {
-        var ourUser = await _dbContext.Users.FirstOrDefaultAsync(u => u.Email == identityUser.Email);
+        if (string.IsNullOrWhiteSpace(identityUserId))
+            throw new ArgumentException(
+                "Identity user ID is required.",
+                nameof(identityUserId));
+
+        var identityUser = await _userManager.FindByIdAsync(identityUserId);
+
+        if (identityUser == null)
+            return null;
+
+        if (string.IsNullOrWhiteSpace(identityUser.Email))
+            throw new InvalidOperationException(
+                "External user email is missing.");
+
+        return await CreateTokenAsync(identityUser);
+    }
+
+    public async Task<TokenDto> CreateTokenAsync(IdentityUser identityUser)
+    {
+        // Сначала ищем по Identity ID.
+        var ourUser = await _dbContext.Users
+            .Include(u => u.Role)
+            .FirstOrDefaultAsync(u => u.IdentityUserId == identityUser.Id);
+
+        // Для старых записей используем email.
         if (ourUser == null)
         {
+            ourUser = await _dbContext.Users
+                .Include(u => u.Role)
+                .FirstOrDefaultAsync(u => u.Email == identityUser.Email);
+
+            if (ourUser == null)
+            {
+                throw new InvalidOperationException(
+                    $"Пользователь {identityUser.Email} не найден в таблице Users.");
+            }
+
+            if (ourUser.IdentityUserId != null &&
+                ourUser.IdentityUserId != identityUser.Id)
+            {
+                throw new InvalidOperationException(
+                    "Application user is linked to another Identity account.");
+            }
+
+            ourUser.IdentityUserId = identityUser.Id;
+            await _dbContext.SaveChangesAsync();
+        }
+
+        if (ourUser.Role == null)
+        {
             throw new InvalidOperationException(
-                $"Пользователь с email {identityUser.Email} не найден в таблице Users. " +
-                "Возможно, UserSyncService не сработал при регистрации.");
+                $"Роль пользователя {ourUser.Email} не найдена.");
+        }
+
+        // Роль прикладного пользователя — источник истины.
+        var roleName = ourUser.Role.Name;
+
+        // Создаём роль Identity, если её ещё нет.
+        if (!await _roleManager.RoleExistsAsync(roleName))
+        {
+            var createRoleResult = await _roleManager.CreateAsync(
+                new IdentityRole(roleName));
+
+            if (!createRoleResult.Succeeded)
+            {
+                throw new InvalidOperationException(
+                    "Не удалось создать Identity role: " +
+                    string.Join("; ", createRoleResult.Errors.Select(e => e.Description)));
+            }
+        }
+
+        // Удаляем устаревшие роли Identity.
+        var currentRoles = await _userManager.GetRolesAsync(identityUser);
+
+        var rolesToRemove = currentRoles
+            .Where(role => role != roleName)
+            .ToList();
+
+        if (rolesToRemove.Count > 0)
+        {
+            var removeResult = await _userManager.RemoveFromRolesAsync(
+                identityUser,
+                rolesToRemove);
+
+            if (!removeResult.Succeeded)
+            {
+                throw new InvalidOperationException(
+                    "Не удалось обновить роли пользователя: " +
+                    string.Join("; ", removeResult.Errors.Select(e => e.Description)));
+            }
+        }
+
+        // Добавляем актуальную роль, если её ещё нет.
+        if (!currentRoles.Contains(roleName))
+        {
+            var addResult = await _userManager.AddToRoleAsync(
+                identityUser,
+                roleName);
+
+            if (!addResult.Succeeded)
+            {
+                throw new InvalidOperationException(
+                    "Не удалось назначить роль пользователя: " +
+                    string.Join("; ", addResult.Errors.Select(e => e.Description)));
+            }
         }
 
         var ourUserId = ourUser.Id.ToString();
         var ourUserName = ourUser.Name;
 
-        // 1. Получаем роли пользователя из ASP.NET Identity
-        var userRoles = await _userManager.GetRolesAsync(identityUser);
-
-        // 2. Создаём список claims (вместо массива, чтобы добавить роли)
         var authClaims = new List<Claim>
         {
             new Claim(JwtRegisteredClaimNames.Sub, ourUserId),
@@ -88,18 +199,22 @@ public class JwtService : IJwtService
             new Claim(ClaimTypes.Name, ourUserName),
             new Claim(ClaimTypes.Email, identityUser.Email!),
             new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+            new Claim(ClaimTypes.Role, roleName)
         };
 
-        // 3. Добавляем каждую роль в JWT-токен (нужно для [Authorize(Roles = "Admin")])
-        foreach (var role in userRoles)
-        {
-            authClaims.Add(new Claim(ClaimTypes.Role, role));
-        }
+        var jwtKey = _configuration["Jwt:Key"];
 
-        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_configuration["Jwt:Key"]!));
-        var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
+        if (string.IsNullOrWhiteSpace(jwtKey))
+            throw new InvalidOperationException("JWT key is not configured.");
 
-        var expireMinutes = int.Parse(_configuration["Jwt:ExpireMinutes"] ?? "60");
+        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
+        var credentials = new SigningCredentials(
+            key,
+            SecurityAlgorithms.HmacSha256);
+
+        var expireMinutes = int.Parse(
+            _configuration["Jwt:ExpireMinutes"] ?? "60");
+
         var expiration = DateTime.UtcNow.AddMinutes(expireMinutes);
 
         var token = new JwtSecurityToken(
@@ -107,8 +222,7 @@ public class JwtService : IJwtService
             audience: _configuration["Jwt:Audience"],
             claims: authClaims,
             expires: expiration,
-            signingCredentials: creds
-        );
+            signingCredentials: credentials);
 
         return new TokenDto
         {

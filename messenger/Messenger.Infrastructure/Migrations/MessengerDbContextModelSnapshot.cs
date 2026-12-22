@@ -16,7 +16,7 @@ partial class MessengerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222074602_AddRefererToLogEntries";
+    public override string LastMigrationId => "20261222142304_AddIdentityUserLink";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -154,6 +154,9 @@ partial class MessengerDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("text");
 
+                b.Property<string>("IdentityUserId")
+                    .HasColumnType("text");
+
                 b.Property<string>("Name")
                     .IsRequired()
                     .HasColumnType("text");
@@ -167,6 +170,9 @@ partial class MessengerDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.HasIndex("Email")
+                    .IsUnique();
+
+                b.HasIndex("IdentityUserId")
                     .IsUnique();
 
                 b.HasIndex("RoleId");
@@ -402,6 +408,11 @@ partial class MessengerDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Messenger.Core.Models.User", b =>
             {
+                b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser", null)
+                    .WithMany()
+                    .HasForeignKey("IdentityUserId")
+                    .OnDelete(DeleteBehavior.Restrict);
+
                 b.HasOne("Messenger.Core.Models.Role", "Role")
                     .WithMany("Users")
                     .HasForeignKey("RoleId")

@@ -14,19 +14,55 @@ public class UserSyncService : IUserSyncService
         _dbContext = dbContext;
     }
 
-    public async Task<Guid> SyncUserAsync(string identityUserId, string email, string name, string provider)
+    public async Task<Guid> SyncUserAsync(
+        string identityUserId,
+        string email,
+        string name,
+        string provider)
     {
-        // Ищем существующего пользователя по email
-        var user = await _dbContext.Users.FirstOrDefaultAsync(u => u.Email == email);
+        if (string.IsNullOrWhiteSpace(identityUserId))
+            throw new ArgumentException("Identity user ID is required.", nameof(identityUserId));
 
+        if (string.IsNullOrWhiteSpace(email))
+            throw new ArgumentException("Email is required.", nameof(email));
+
+        // Сначала ищем по постоянному Identity ID.
+        var user = await _dbContext.Users
+            .FirstOrDefaultAsync(u => u.IdentityUserId == identityUserId);
+
+        // Если связь ещё не установлена, ищем старую запись по email.
         if (user == null)
         {
-            // Создаём нового пользователя
-            // Сначала получаем роль User (или создаём, если нет)
-            var role = await _dbContext.Roles.FirstOrDefaultAsync(r => r.Name == "User");
+            user = await _dbContext.Users
+                .FirstOrDefaultAsync(u => u.Email == email);
+
+            if (user != null)
+            {
+                if (user.IdentityUserId != null &&
+                    user.IdentityUserId != identityUserId)
+                {
+                    throw new InvalidOperationException(
+                        "This application user is already linked to another Identity account.");
+                }
+
+                user.IdentityUserId = identityUserId;
+            }
+        }
+
+        // Если пользователя ещё нет, создаём его.
+        if (user == null)
+        {
+            var role = await _dbContext.Roles
+                .FirstOrDefaultAsync(r => r.Name == "User");
+
             if (role == null)
             {
-                role = new Role { Id = Guid.NewGuid(), Name = "User" };
+                role = new Role
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "User"
+                };
+
                 _dbContext.Roles.Add(role);
                 await _dbContext.SaveChangesAsync();
             }
@@ -34,21 +70,20 @@ public class UserSyncService : IUserSyncService
             user = new User
             {
                 Id = Guid.NewGuid(),
+                IdentityUserId = identityUserId,
                 Name = name,
                 Email = email,
                 Provider = provider,
                 RoleId = role.Id
             };
+
             _dbContext.Users.Add(user);
-            await _dbContext.SaveChangesAsync();
         }
-        else
-        {
-            // Обновляем имя и провайдер, если изменились
-            user.Name = name;
-            user.Provider = provider;
-            await _dbContext.SaveChangesAsync();
-        }
+
+        user.Name = name;
+        user.Provider = provider;
+
+        await _dbContext.SaveChangesAsync();
 
         return user.Id;
     }

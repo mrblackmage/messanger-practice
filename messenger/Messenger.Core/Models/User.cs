@@ -5,6 +5,7 @@ namespace Messenger.Core.Models;
 public class User
 {
     public Guid Id { get; set; } // Уникальный идентификатор пользователя
+    public string? IdentityUserId { get; set; }
     public string Name { get; set; } = string.Empty; // Имя пользователя (отображается в интерфейсе)
     public string Email { get; set; } = string.Empty; // Email для входа (должен быть уникальным)
     public string? Provider { get; set; } // Google, GitHub, Local

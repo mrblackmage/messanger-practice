@@ -25,9 +25,18 @@ public class MessengerDbContext : IdentityDbContext<IdentityUser, IdentityRole, 
         modelBuilder.Entity<User>(entity =>
         {
             entity.HasIndex(u => u.Email).IsUnique();
+
+            entity.HasIndex(u => u.IdentityUserId)
+                  .IsUnique();
+
             entity.HasOne(u => u.Role)
                   .WithMany(r => r.Users)
                   .HasForeignKey(u => u.RoleId)
+                  .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne<IdentityUser>()
+                  .WithMany()
+                  .HasForeignKey(u => u.IdentityUserId)
                   .OnDelete(DeleteBehavior.Restrict);
         });
 
