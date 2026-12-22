@@ -18,7 +18,14 @@ jobs:
       - name: Restore
         run: dotnet restore messenger/Messenger.slnx
       - name: Build
-        run: dotnet build messenger/Messenger.slnx --no-restore --configuration Release
+        run: |
+          mkdir -p TestResults
+          if dotnet build messenger/Messenger.slnx --no-restore --configuration Release > TestResults/build.log 2>&1; then
+            cat TestResults/build.log
+          else
+            cat TestResults/build.log
+            exit 1
+          fi
       - name: Start web client
         run: |
           dotnet run --project messenger/Messenger.Web/Messenger.Web.csproj --no-build --configuration Release --urls http://localhost:5148 > web.log 2>&1 &
@@ -34,14 +41,14 @@ jobs:
           MESSENGER_WEB_URL: http://localhost:5148
         run: dotnet test messenger/Messenger.Tests/Messenger.Tests.csproj --no-build --configuration Release --settings messenger/Messenger.Tests/allure.runsettings --collect:"XPlat Code Coverage" --results-directory TestResults
       - name: Install report tools
-        if: always()
+        if: success()
         run: |
           sudo apt-get update
           sudo apt-get install -y default-jre
           npm install --global allure-commandline
           dotnet tool install --global dotnet-reportgenerator-globaltool
       - name: Generate reports
-        if: always()
+        if: success()
         run: |
           mkdir -p allure-results
           find . -type d -name allure-results -not -path './allure-results' -exec cp -r {}/. ./allure-results/ \; || true
