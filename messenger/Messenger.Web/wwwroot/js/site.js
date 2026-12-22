@@ -33,7 +33,7 @@
   function showAuth(message="") { $("workspace").classList.add("hidden"); $("authPanel").classList.remove("hidden"); $("authMessage").textContent=message; }
   function clearAuth() {
     ["messengerToken","messengerUserId","messengerUserName","messengerEmail"].forEach(k=>sessionStorage.removeItem(k));
-    if(state.connection)state.connection.stop(); state.token=state.userId=state.userName=state.email=null; showAuth();
+    if(state.connection){state.connection.stop();state.connection=null;} state.token=state.userId=state.userName=state.email=null; showAuth();
   }
   function toggleAuth(register) {
     state.register=register; $("showLogin").classList.toggle("active",!register); $("showRegister").classList.toggle("active",register);

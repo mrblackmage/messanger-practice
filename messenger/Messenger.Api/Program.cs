@@ -52,7 +52,7 @@ builder.Services.AddAuthentication(options =>
     options.ForwardDefaultSelector = context =>
     {
         var path = context.Request.Path;
-        var hasBearer = context.Request.Headers.Authorization
+        var hasBearer = context.Request.Headers["Authorization"]
             .ToString().StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase);
         return hasBearer || path.StartsWithSegments("/api") || path.StartsWithSegments("/chatHub")
             ? JwtBearerDefaults.AuthenticationScheme

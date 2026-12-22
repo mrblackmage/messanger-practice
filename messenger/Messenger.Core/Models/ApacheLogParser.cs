@@ -17,8 +17,16 @@ public static class ApacheLogParser
         var match = Pattern.Match(line);
         if (!match.Success) return false;
 
+        var dateValue = match.Groups[4].Value;
+        // Apache timestamps commonly use offsets such as -0700; .NET's zzz expects -07:00.
+        var offsetStart = dateValue.Length - 5;
+        if (offsetStart >= 0 &&
+            (dateValue[offsetStart] == '+' || dateValue[offsetStart] == '-') &&
+            dateValue.AsSpan(offsetStart + 1, 4).ToString().All(char.IsDigit))
+            dateValue = dateValue.Insert(dateValue.Length - 2, ":");
+
         if (!DateTimeOffset.TryParseExact(
-                match.Groups[4].Value,
+                dateValue,
                 "dd/MMM/yyyy:HH:mm:ss zzz",
                 CultureInfo.InvariantCulture,
                 DateTimeStyles.None,
