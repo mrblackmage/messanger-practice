@@ -96,7 +96,9 @@ public class ChatHub : Hub
 
         await Clients.User(receiverId).SendAsync("ReceiveMessage", new
         {
+            id = message.Id.ToString(),
             senderId,
+            receiverId,
             senderName,
             content,
             timestamp = message.Timestamp

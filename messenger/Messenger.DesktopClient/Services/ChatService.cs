@@ -31,7 +31,9 @@ public class ChatService : IDisposable
     public async Task ConnectAsync(string token)
     {
         var hubUrl = $"{ApiService.BaseUrl.TrimEnd('/')}/chatHub";
-        Console.WriteLine($"[ChatService] Starting connection to {hubUrl}");
+        System.Diagnostics.Debug.WriteLine(
+            $"[ChatService DEBUG] Starting connection to {hubUrl}");
+
         //Console.WriteLine($"[ChatService] Token: {token?.Substring(0, 20)}...");
 
         _connection = new HubConnectionBuilder()
@@ -83,13 +85,15 @@ public class ChatService : IDisposable
         try
         {
             await _connection.StartAsync();
-            Console.WriteLine($"[ChatService] Connection successful! ConnectionId: {_connection.ConnectionId}");
+            System.Diagnostics.Debug.WriteLine(
+                $"[ChatService DEBUG] Connection successful! ConnectionId: {_connection.ConnectionId}");
             StatusChanged?.Invoke("Connected to chat");
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[ChatService] Connection error: {ex.Message}");
-            Console.WriteLine($"[ChatService] StackTrace: {ex.StackTrace}");
+            System.Diagnostics.Debug.WriteLine(
+                $"[ChatService DEBUG] Connection error: {ex}");
+
             StatusChanged?.Invoke($"Error: {ex.Message}");
             throw;
         }

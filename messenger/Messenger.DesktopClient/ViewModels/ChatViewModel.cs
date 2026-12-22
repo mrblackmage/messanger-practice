@@ -18,6 +18,10 @@ public partial class ChatViewModel : ObservableObject
     [ObservableProperty] private string _connectionStatus = "";
     [ObservableProperty] private ObservableCollection<UserDto> _users = new();
     [ObservableProperty] private UserDto? _selectedUser;
+    partial void OnSelectedUserChanged(UserDto? value)
+    {
+        _ = LoadMessagesAsync(value);
+    }
     [ObservableProperty] private ObservableCollection<MessageDto> _messages = new();
     [ObservableProperty] private string _newMessage = "";
 
@@ -108,12 +112,65 @@ public partial class ChatViewModel : ObservableObject
             Console.WriteLine($"[ChatVM] RefreshUsers error: {ex.Message}");
         }
     }
+    private async Task LoadMessagesAsync(UserDto? user)
+    {
+        if (user == null)
+        {
+            Messages.Clear();
+            return;
+        }
+
+        try
+        {
+            var messages = await _apiService.GetMessagesAsync(user.Id);
+
+            Application.Current.Dispatcher.Invoke(() =>
+            {
+                // Не показываем историю, если за время запроса
+                // пользователь уже переключился на другой чат.
+                if (SelectedUser?.Id != user.Id)
+                    return;
+
+                Messages.Clear();
+
+                foreach (var message in messages)
+                    Messages.Add(message);
+            });
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"[ChatVM] LoadMessages error: {ex.Message}");
+            ConnectionStatus = $"Ошибка загрузки сообщений: {ex.Message}";
+        }
+    }
 
     private void OnMessageReceived(MessageDto message)
     {
         Application.Current.Dispatcher.Invoke(() =>
         {
-            Console.WriteLine($"[ChatVM] OnMessageReceived: {message.Content}");
+            Console.WriteLine(
+                $"[ChatVM] OnMessageReceived: {message.Content}, " +
+                $"From={message.SenderId}, To={message.ReceiverId}");
+
+            var currentUserId = _apiService.CurrentToken?.UserId;
+
+            if (SelectedUser == null || currentUserId == null)
+                return;
+
+            // Проверяем, относится ли сообщение к открытому чату.
+            var isCurrentChat =
+                (message.SenderId == SelectedUser.Id &&
+                 message.ReceiverId == currentUserId) ||
+                (message.SenderId == currentUserId &&
+                 message.ReceiverId == SelectedUser.Id);
+
+            if (!isCurrentChat)
+                return;
+
+            // Защита от повторного добавления.
+            if (Messages.Any(m => m.Id == message.Id))
+                return;
+
             Messages.Add(message);
         });
     }
@@ -121,24 +178,28 @@ public partial class ChatViewModel : ObservableObject
     [RelayCommand]
     private async Task SendMessageAsync()
     {
-        Console.WriteLine($"[ChatVM] SendMessage: SelectedUser={SelectedUser?.Name}, text='{NewMessage}'");
-
         if (SelectedUser == null || string.IsNullOrWhiteSpace(NewMessage))
-        {
-            Console.WriteLine("[ChatVM] ABORT: no user or empty text");
             return;
-        }
+
+        var receiverId = SelectedUser.Id;
+        var content = NewMessage.Trim();
 
         try
         {
-            await _chatService.SendMessageAsync(SelectedUser.Id, NewMessage);
+            await _chatService.SendMessageAsync(receiverId, content);
+
+            // Если пользователь переключился во время отправки,
+            // не добавляем сообщение в другой чат.
+            if (SelectedUser?.Id != receiverId)
+                return;
 
             Messages.Add(new MessageDto
             {
                 Id = Guid.NewGuid().ToString(),
                 SenderId = _apiService.CurrentToken?.UserId ?? "",
+                ReceiverId = receiverId,
                 SenderName = UserName,
-                Content = NewMessage,
+                Content = content,
                 Timestamp = DateTime.UtcNow
             });
 

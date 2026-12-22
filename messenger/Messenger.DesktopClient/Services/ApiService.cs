@@ -146,4 +146,26 @@ public class ApiService
 
         return new List<UserDto>();
     }
+
+    public async Task<List<MessageDto>> GetMessagesAsync(string userId)
+    {
+        if (_currentToken == null)
+            return new List<MessageDto>();
+
+        _httpClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _currentToken.Token);
+
+        var response = await _httpClient.GetAsync(
+            $"/api/messages/{Uri.EscapeDataString(userId)}");
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var body = await response.Content.ReadAsStringAsync();
+            throw new Exception(
+                $"Ошибка загрузки сообщений ({(int)response.StatusCode}): {body}");
+        }
+
+        return await response.Content.ReadFromJsonAsync<List<MessageDto>>()
+               ?? new List<MessageDto>();
+    }
 }
