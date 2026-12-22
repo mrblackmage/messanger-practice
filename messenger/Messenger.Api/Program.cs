@@ -1,5 +1,6 @@
 using Hangfire;
 using Hangfire.PostgreSql;
+using Messenger.Api;
 using Messenger.Api.Hubs;
 using Messenger.Core.Models;
 using Messenger.Core.Services;
